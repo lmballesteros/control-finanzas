@@ -403,6 +403,9 @@
       stmt_cutoff:"Corte del {date}", stmt_pay_before:"Pagar antes del {date}", stmt_total:"Total a cubrir",
       stmt_carry:"Arrastre sin pagar del estado anterior", stmt_gastos:"Gastos del corte ({n})", stmt_msi:"Cuotas MSI", stmt_deferred:"Cuotas de diferidos",
       stmt_paid_on_time:"Pagado a tiempo", stmt_late:"Pagos fuera de fecha (se aplican al siguiente estado)", stmt_shortfall:"Faltó cubrir",
+      stmt_linked_payment:"Pago ligado ({date})", stmt_unlink:"desligar", stmt_late_applied:"Pagos fuera de fecha (cubren este estado, pero ya generó interés)",
+      stmt_link_btn:"🔗 Ligar un pago a este estado", stmt_link_pick:"Elige el pago que corresponde a este estado:", stmt_link_none:"No hay pagos registrados.", stmt_link_moved:"ya ligado a otro",
+      stmt_status_paidLate:"✓ Cubierto fuera de fecha — puede haber generado intereses",
       stmt_status_open:"A pagar", stmt_status_covered:"✓ Cubierto a tiempo", stmt_status_partial:"⚠ Pago parcial — genera intereses", stmt_status_unpaid:"✗ Sin pagar — genera intereses",
       stmt_interest_estimate:"Interés estimado: {amount} ({rate}% anual + IVA, sobre lo no cubierto)",
       stmt_no_rate:"Agrega la tasa de interés anual de esta tarjeta (editar tarjeta) para estimarlo, o captura directo lo que te cobró el banco.",
@@ -759,6 +762,9 @@
       stmt_cutoff:"Cutoff {date}", stmt_pay_before:"Pay before {date}", stmt_total:"Total to cover",
       stmt_carry:"Unpaid carry-over from previous statement", stmt_gastos:"Cutoff expenses ({n})", stmt_msi:"Interest-free installments", stmt_deferred:"Deferred installments",
       stmt_paid_on_time:"Paid on time", stmt_late:"Late payments (applied to the next statement)", stmt_shortfall:"Not covered",
+      stmt_linked_payment:"Linked payment ({date})", stmt_unlink:"unlink", stmt_late_applied:"Late payments (cover this statement, but interest already accrued)",
+      stmt_link_btn:"🔗 Link a payment to this statement", stmt_link_pick:"Pick the payment that belongs to this statement:", stmt_link_none:"No payments recorded.", stmt_link_moved:"already linked elsewhere",
+      stmt_status_paidLate:"✓ Covered late — may have accrued interest",
       stmt_status_open:"To pay", stmt_status_covered:"✓ Covered on time", stmt_status_partial:"⚠ Partial payment — accrues interest", stmt_status_unpaid:"✗ Unpaid — accrues interest",
       stmt_interest_estimate:"Estimated interest: {amount} ({rate}% annual + tax, on the uncovered amount)",
       stmt_no_rate:"Add this card's annual interest rate (edit card) to estimate it, or enter what the bank actually charged.",
@@ -988,7 +994,7 @@
              expenseForm:null, expenseEditId:null, deferredForm:null, deferredEditId:null, modal:null,
              apiKeyModal:false, backupModal:false, backupMessage:"", scanningCard:null, scanError:"", expenseDraft:null,
              reconcileBusy:false, reconcileError:"", reconcileResult:null, reconcileTarget:null, reconcileManualForm:null, showPastCycles:null,
-             openSubsections:{}, adjustDeferredTarget:null, editCreditTarget:null, cardTab:{}, interestForm:null,
+             openSubsections:{}, adjustDeferredTarget:null, editCreditTarget:null, cardTab:{}, interestForm:null, linkForm:null,
              personalCreditForm:null, tab:"resumen", analysisQuery:"", donutSelected:null, chartPeriod:"all", timelinePeriod:30, toast:null,
              movQuery:"", movCategory:"", movCard:"", movMonth:"", extraPayment:0, movCardPicker:false, deferredInstallPrompt:null, reassignCategory:null, updateAvailable:false, devModeModal:false, renamingCategory:null,
              cloudModal:false, cloudMode:"login", cloudError:"", cloudBusy:false, cloudUser:null, cloudStatus:"signed-out", cloudConflict:null, authChecked:false,
@@ -1241,6 +1247,9 @@
     var rate = card.revolvingRate || 0;
     var statements = [];
     var carry = 0;
+    var validKeys = {};
+    cortes.forEach(function(c){ validKeys[statementKey(c)] = true; });
+    function payLinkKey(p){ return (p.statementKey && validKeys[p.statementKey]) ? p.statementKey : null; }
     cortes.forEach(function(corte, idx){
       var pago = billingCycle(corte.toISOString(), card.cutoffDay, card.dueDay).pago;
       var nextCorte = clampedDate(corte.getFullYear(), corte.getMonth()+1, card.cutoffDay);
@@ -1273,27 +1282,36 @@
       var msiTotal = msiLines.reduce(function(s,l){ return s+l.amount; },0);
       var defTotal = defLines.reduce(function(s,l){ return s+l.amount; },0);
       var total = Math.max(0, carry + gastos + msiTotal + defTotal);
-      var onTime = 0, late = 0;
+      var onTime = 0, late = 0, linked = 0, linkedList = [];
       (card.payments||[]).forEach(function(p){
+        var lk = payLinkKey(p);
+        if(lk){
+          if(lk===key){ linked += p.amount; linkedList.push({id:p.id, date:p.date, amount:p.amount}); }
+          return; // ligado a otro estado: no cuenta por fecha
+        }
         var pd = new Date(p.date); pd = new Date(pd.getFullYear(), pd.getMonth(), pd.getDate());
         var amt = p.amount;
         if(pd.getTime()>corte.getTime() && pd.getTime()<=pago.getTime()) onTime += amt;
         else if(pd.getTime()>pago.getTime() && pd.getTime()<=nextCorte.getTime()) late += amt;
       });
       var isOpen = pago.getTime() >= today.getTime();
-      var shortfall = Math.max(0, total-onTime);
-      var status = isOpen ? "open" : (shortfall<=0.5 ? "covered" : (onTime>0.5 ? "partial" : "unpaid"));
+      var paidFirst = onTime + linked;
+      var shortfallOnTime = Math.max(0, total-paidFirst);
+      var lateApplied = isOpen ? 0 : Math.min(late, shortfallOnTime);
+      var shortfall = Math.max(0, shortfallOnTime - lateApplied);
+      var status = isOpen ? "open" : (shortfallOnTime<=0.5 ? "covered" : (shortfall<=0.5 ? "paidLate" : (paidFirst+lateApplied>0.5 ? "partial" : "unpaid")));
       var interestRegistered = 0;
       (card.expenses||[]).forEach(function(e){ if(e.interestFor===key) interestRegistered += e.amount; });
-      var interestEstimate = (status==="partial"||status==="unpaid") && rate>0 ? +(shortfall*rate/100/12*(1+IVA_RATE)).toFixed(2) : 0;
+      var interestBase = status==="paidLate" ? shortfallOnTime : shortfall;
+      var interestEstimate = (status==="partial"||status==="unpaid"||status==="paidLate") && rate>0 ? +(interestBase*rate/100/12*(1+IVA_RATE)).toFixed(2) : 0;
       var prevCorte = idx>0 ? cortes[idx-1] : null;
       statements.push({
         key:key, corte:corte, pago:pago, prevCorte:prevCorte, carry:carry, gastos:gastos, gastosCount:inCycle.length,
         msiLines:msiLines, defLines:defLines, msiTotal:msiTotal, defTotal:defTotal, total:total,
-        onTime:onTime, late:late, shortfall:shortfall, status:status, isOpen:isOpen,
+        onTime:onTime, late:late, linked:linked, linkedList:linkedList, lateApplied:lateApplied, shortfall:shortfall, status:status, isOpen:isOpen,
         interestRegistered:interestRegistered, interestEstimate:interestEstimate, hasRate:rate>0
       });
-      carry = carry + gastos + msiTotal + defTotal - onTime - late;
+      carry = carry + gastos + msiTotal + defTotal - onTime - late - linked;
     });
     return statements;
   }
@@ -1308,6 +1326,20 @@
   /* Registra el interés que cobró el banco por no cubrir un estado de cuenta, como
      un cargo más de la tarjeta (categoría "Intereses") fechado en el corte
      siguiente — así entra solo al saldo y al estado de cuenta que corresponde. */
+  /* Liga (o desliga, con key=null) un pago a un estado de cuenta, sin importar su fecha. */
+  function setPaymentStatement(cardId, payId, key){
+    var cards = data.cards.map(function(c){
+      if(c.id!==cardId) return c;
+      var payments = (c.payments||[]).map(function(p){
+        if(p.id!==payId) return p;
+        var np = Object.assign({}, p);
+        if(key) np.statementKey = key; else delete np.statementKey;
+        return np;
+      });
+      return Object.assign({}, c, {payments:payments});
+    });
+    persist(Object.assign({}, data, {cards:cards}));
+  }
   function registerStatementInterest(cardId, key, amount){
     if(!amount || isNaN(amount) || amount<=0) return;
     var card = data.cards.find(function(c){return c.id===cardId;});
@@ -5325,7 +5357,7 @@
       return html;
     }
     list.forEach(function(s){
-      var statusColor = s.status==="covered" ? "var(--mint)" : s.status==="open" ? "var(--blue)" : "var(--coral)";
+      var statusColor = (s.status==="covered"||s.status==="paidLate") ? "var(--mint)" : s.status==="open" ? "var(--blue)" : "var(--coral)";
       var statusLabel = t("stmt_status_"+s.status);
       function line(label, amount, color, sign){
         return '<div style="display:flex;justify-content:space-between;gap:8px;font-size:11px;padding:1px 0;">'+
@@ -5343,10 +5375,29 @@
       s.defLines.forEach(function(l){ html += line(esc(l.desc)+' · '+l.n+'/'+l.of, l.amount, "var(--coral)", "+ "); });
       html += '<div style="border-top:1px dashed var(--hairline);margin:5px 0;"></div>';
       html += line(t("stmt_paid_on_time"), s.onTime, "var(--mint)", "− ");
-      if(s.late>0.5) html += line(t("stmt_late"), s.late, "var(--muted)", "− ");
+      s.linkedList.forEach(function(lp){
+        html += '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:11px;padding:1px 0;">'+
+          '<span style="color:var(--mint);">'+t("stmt_linked_payment",{date:dateLabelFull(lp.date)})+' <button class="mini-add" style="padding:0 4px;" data-act="unlink-payment" data-card="'+item.id+'" data-pay="'+lp.id+'">'+t("stmt_unlink")+'</button></span>'+
+          '<span style="font-family:var(--mono);color:var(--mint);">− '+fmtMasked(lp.amount)+'</span></div>';
+      });
+      if(s.late>0.5) html += line(s.lateApplied>0.5 ? t("stmt_late_applied") : t("stmt_late"), s.late, "var(--muted)", "− ");
       if(!s.isOpen && s.shortfall>0.5) html += line(t("stmt_shortfall"), s.shortfall, "var(--coral)");
       // Intereses: solo cuando el pago no se cubrió a tiempo
-      if(s.status==="partial" || s.status==="unpaid" || s.interestRegistered>0){
+      if(!s.isOpen){
+        var linkOpen = ui.linkForm && ui.linkForm.cardId===item.id && ui.linkForm.key===s.key;
+        if(linkOpen){
+          var cand = (item.payments||[]).filter(function(p){ return p.statementKey!==s.key; }).slice().sort(function(a,b){ return new Date(b.date)-new Date(a.date); });
+          html += '<div style="margin-top:8px;"><div style="color:var(--muted);font-size:10px;margin-bottom:4px;">'+t("stmt_link_pick")+'</div>';
+          if(!cand.length) html += '<div style="color:var(--muted);font-size:11px;">'+t("stmt_link_none")+'</div>';
+          cand.forEach(function(p){
+            html += '<button class="mini-add" style="display:flex;justify-content:space-between;width:100%;margin-bottom:3px;" data-act="link-payment" data-card="'+item.id+'" data-key="'+s.key+'" data-pay="'+p.id+'"><span>'+dateLabelFull(p.date)+(p.statementKey?' · '+t("stmt_link_moved"):'')+'</span><span style="font-family:var(--mono);">'+fmtMasked(p.amount)+'</span></button>';
+          });
+          html += '<button class="btn-cancel" style="margin-top:4px;" data-act="cancel-link-form">'+t("btn_cancel")+'</button></div>';
+        }else if(s.status!=="covered"){
+          html += '<button class="mini-add" style="margin-top:8px;" data-act="show-link-form" data-card="'+item.id+'" data-key="'+s.key+'">'+t("stmt_link_btn")+'</button>';
+        }
+      }
+      if(s.status==="partial" || s.status==="unpaid" || s.status==="paidLate" || s.interestRegistered>0){
         html += '<div style="background:var(--surface3);border-radius:10px;padding:8px 10px;margin-top:8px;">';
         if(s.interestRegistered>0){
           html += '<div style="color:var(--amber);font-size:11px;">'+t("stmt_interest_registered",{amount:fmtMasked(s.interestRegistered)})+' ✓</div>';
@@ -6592,6 +6643,15 @@
       ui.openCard = osId;
       ui.cardTab[osId] = "statements";
       render();
+    }else if(act==="show-link-form"){
+      ui.linkForm = {cardId:el.getAttribute("data-card"), key:el.getAttribute("data-key")}; render();
+    }else if(act==="cancel-link-form"){
+      ui.linkForm = null; render();
+    }else if(act==="link-payment" || act==="unlink-payment"){
+      var lcid = el.getAttribute("data-card"), lpid = el.getAttribute("data-pay");
+      var lkey = act==="link-payment" ? el.getAttribute("data-key") : null;
+      ui.linkForm = null;
+      setPaymentStatement(lcid, lpid, lkey);
     }else if(act==="show-interest-form"){
       ui.interestForm = {cardId:el.getAttribute("data-card"), key:el.getAttribute("data-key")};
       render();
