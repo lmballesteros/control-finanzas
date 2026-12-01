@@ -4937,7 +4937,7 @@
           html += '<div style="display:flex;justify-content:space-between;align-items:center;gap:6px;font-size:11px;padding:0 2px;">'+
             '<span style="color:var(--muted);">'+f.label+'</span>'+
             '<span style="display:flex;align-items:center;gap:4px;">'+
-            '<input type="text" inputmode="decimal" id="edit-credit-input-'+f.cardId+'" value="'+Math.round(item.extraCredit||0)+'" style="width:80px;padding:4px 6px;font-size:11px;" />'+
+            '<input type="text" inputmode="decimal" id="edit-credit-input-'+f.cardId+'" value="'+(+(item.extraCredit||0).toFixed(2))+'" style="width:80px;padding:4px 6px;font-size:11px;" />'+
             '<button class="icon-btn" style="color:var(--mint);padding:2px;" data-act="save-credit-edit" data-id="'+f.cardId+'">✓</button>'+
             '<button class="icon-btn" style="color:var(--muted);padding:2px;" data-act="cancel-credit-edit">✕</button>'+
             '</span></div>';
@@ -4989,7 +4989,14 @@
         html += '<div style="display:flex;justify-content:space-between;"><span style="color:var(--text);">Gastos de este corte</span><span style="font-family:var(--mono);">'+fmtMasked(dueInfo.amountDueNow)+'</span></div>';
         if(msiDue>0) html += '<div style="display:flex;justify-content:space-between;"><span style="color:var(--amber);">+ Cuotas MSI</span><span style="font-family:var(--mono);color:var(--amber);">'+fmtMasked(msiDue)+'</span></div>';
         if(defDue>0) html += '<div style="display:flex;justify-content:space-between;"><span style="color:var(--coral);">+ Pagos diferidos (con interés + IVA)</span><span style="font-family:var(--mono);color:var(--coral);">'+fmtMasked(defDue)+'</span></div>';
-        if(appliedCredit>0) html += '<div style="display:flex;justify-content:space-between;"><span style="color:var(--mint);">− Crédito a favor</span><span style="font-family:var(--mono);color:var(--mint);">'+fmtMasked(appliedCredit)+'</span></div>';
+        if(ui.editCreditTarget===item.id){
+          html += '<div style="display:flex;justify-content:space-between;align-items:center;gap:6px;"><span style="color:var(--mint);">Crédito a favor guardado</span><span style="display:flex;align-items:center;gap:4px;">'+
+            '<input type="text" inputmode="decimal" id="edit-credit-input-'+item.id+'" value="'+(+(item.extraCredit||0).toFixed(2))+'" style="width:90px;padding:4px 6px;font-size:12px;" />'+
+            '<button class="icon-btn" style="color:var(--mint);padding:2px;" data-act="save-credit-edit" data-id="'+item.id+'">✓</button>'+
+            '<button class="icon-btn" style="color:var(--muted);padding:2px;" data-act="cancel-credit-edit">✕</button></span></div>';
+        }else if(appliedCredit>0 || (item.extraCredit||0)>0){
+          html += '<div style="display:flex;justify-content:space-between;"><span style="color:var(--mint);">− Crédito a favor <button class="icon-btn" style="padding:0 2px;font-size:11px;color:var(--muted);" data-act="start-credit-edit" data-id="'+item.id+'">✎</button></span><span style="font-family:var(--mono);color:var(--mint);">'+fmtMasked(appliedCredit)+'</span></div>';
+        }
         html += '</div>';
         html += '<div style="border-top:1px dashed var(--hairline);margin:8px 0;"></div>';
         html += '<div style="display:flex;justify-content:space-between;font-size:13px;font-weight:700;"><span>Total a cubrir</span><span style="font-family:var(--mono);color:'+dueColor+';">'+fmtMasked(dueTotal)+'</span></div>';
@@ -5473,7 +5480,7 @@
       });
       html += '</div>';
     }
-    html += '<div style="color:var(--muted);font-size:10px;margin-top:8px;line-height:1.4;">'+t("stmt_reconstructed_note")+' <span style="opacity:.6;">· build v96</span>'+'</div>';
+    html += '<div style="color:var(--muted);font-size:10px;margin-top:8px;line-height:1.4;">'+t("stmt_reconstructed_note")+' <span style="opacity:.6;">· build v97</span>'+'</div>';
     html += '</div>';
     return html;
   }
@@ -6849,7 +6856,7 @@
     }else if(act==="save-credit-edit"){
       var eccid = el.getAttribute("data-id");
       var eciInput = document.getElementById("edit-credit-input-"+eccid);
-      var newCreditVal = eciInput ? parseFloat(eciInput.value) : NaN;
+      var newCreditVal = eciInput ? parseFloat(String(eciInput.value).replace(/,/g,"")) : NaN;
       if(!isNaN(newCreditVal) && newCreditVal>=0){
         var cards = data.cards.map(function(c){
           if(c.id!==eccid) return c;
