@@ -5425,17 +5425,17 @@
         });
         html += '</div>';
       }
-      if(!s.isOpen){
+      {
         var linkOpen = ui.linkForm && ui.linkForm.cardId===item.id && ui.linkForm.key===s.key;
         if(linkOpen){
-          var cand = (item.payments||[]).filter(function(p){ return p.statementKey!==s.key; }).slice().sort(function(a,b){ return new Date(b.date)-new Date(a.date); });
+          var cand = (item.payments||[]).filter(function(p){ return !p.statementKey || p.statementKey==="none"; }).slice().sort(function(a,b){ return new Date(b.date)-new Date(a.date); });
           html += '<div style="margin-top:8px;"><div style="color:var(--muted);font-size:10px;margin-bottom:4px;">'+t("stmt_link_pick")+'</div>';
           if(!cand.length) html += '<div style="color:var(--muted);font-size:11px;">'+t("stmt_link_none")+'</div>';
           cand.forEach(function(p){
             html += '<button class="mini-add" style="display:flex;justify-content:space-between;width:100%;margin-bottom:3px;" data-act="link-payment" data-card="'+item.id+'" data-key="'+s.key+'" data-pay="'+p.id+'"><span>'+dateLabelFull(p.date)+(p.statementKey&&p.statementKey!=="none"?' · '+t("stmt_link_moved"):'')+'</span><span style="font-family:var(--mono);">'+fmtMasked(p.amount)+'</span></button>';
           });
           html += '<button class="btn-cancel" style="margin-top:4px;" data-act="cancel-link-form">'+t("btn_cancel")+'</button></div>';
-        }else if(s.status!=="covered"){
+        }else if(s.status!=="covered" || s.isOpen){
           html += '<button class="mini-add" style="margin-top:8px;" data-act="show-link-form" data-card="'+item.id+'" data-key="'+s.key+'">'+t("stmt_link_btn")+'</button>';
         }
       }
