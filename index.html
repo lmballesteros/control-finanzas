@@ -405,6 +405,7 @@
       stmt_paid_on_time:"Pagado a tiempo", stmt_late:"Pagos fuera de fecha (se aplican al siguiente estado)", stmt_shortfall:"Faltó cubrir",
       stmt_linked_payment:"Pago ligado ({date})", stmt_unlink:"desligar", stmt_late_applied:"Pagos fuera de fecha (cubren este estado, pero ya generó interés)",
       stmt_link_btn:"🔗 Ligar un pago a este estado", stmt_link_pick:"Elige el pago que corresponde a este estado:", stmt_link_none:"No hay pagos registrados.", stmt_link_moved:"ya ligado a otro",
+      stmt_period:"Corte: {from} – {to}", card_cycle_period:"{from} – {to} · {n} gasto{s}",
       stmt_orphans_title:"Pagos fuera de cualquier estado", stmt_orphans_note:"No se aplican a ningún estado (fecha fuera de rango o quitados a mano). Siguen en tu lista de Pagos; ahí se eliminan.", stmt_detach:"quitar", stmt_detach_title:"Quitar del estado (no borra el pago)", stmt_reattach:"devolver",
       stmt_show_mov:"Ver movimientos ({n})", stmt_hide_mov:"Ocultar movimientos", stmt_delete:"Eliminar estado", stmt_movement_payment:"Pago",
       stmt_restore_hidden:"↺ Restaurar {n} estado(s) eliminado(s)",
@@ -772,6 +773,7 @@
       stmt_paid_on_time:"Paid on time", stmt_late:"Late payments (applied to the next statement)", stmt_shortfall:"Not covered",
       stmt_linked_payment:"Linked payment ({date})", stmt_unlink:"unlink", stmt_late_applied:"Late payments (cover this statement, but interest already accrued)",
       stmt_link_btn:"🔗 Link a payment to this statement", stmt_link_pick:"Pick the payment that belongs to this statement:", stmt_link_none:"No payments recorded.", stmt_link_moved:"already linked elsewhere",
+      stmt_period:"Statement: {from} – {to}", card_cycle_period:"{from} – {to} · {n} expense{s}",
       stmt_orphans_title:"Payments outside any statement", stmt_orphans_note:"Not applied to any statement (date out of range or removed by hand). They stay in your Payments list, where you can delete them.", stmt_detach:"remove", stmt_detach_title:"Remove from statement (does not delete the payment)", stmt_reattach:"restore",
       stmt_show_mov:"View movements ({n})", stmt_hide_mov:"Hide movements", stmt_delete:"Delete statement", stmt_movement_payment:"Payment",
       stmt_restore_hidden:"↺ Restore {n} deleted statement(s)",
@@ -1010,7 +1012,7 @@
              expenseForm:null, expenseEditId:null, deferredForm:null, deferredEditId:null, modal:null,
              apiKeyModal:false, backupModal:false, backupMessage:"", scanningCard:null, scanError:"", expenseDraft:null,
              reconcileBusy:false, reconcileError:"", reconcileResult:null, reconcileTarget:null, reconcileManualForm:null, showPastCycles:null,
-             openSubsections:{}, adjustDeferredTarget:null, editCreditTarget:null, cardTab:{}, interestForm:null, linkForm:null, stmtMov:{}, bulkForm:null, bulkRows:[], bulkError:"",
+             openSubsections:{}, adjustDeferredTarget:null, editCreditTarget:null, cardTab:{}, interestForm:null, linkForm:null, stmtMov:{}, bulkForm:null, stmtOpen:{}, cycleOpen:{}, bulkRows:[], bulkError:"",
              personalCreditForm:null, tab:"resumen", analysisQuery:"", donutSelected:null, chartPeriod:"all", timelinePeriod:30, toast:null,
              movQuery:"", movCategory:"", movCard:"", movMonth:"", extraPayment:0, movCardPicker:false, deferredInstallPrompt:null, reassignCategory:null, updateAvailable:false, devModeModal:false, renamingCategory:null,
              cloudModal:false, cloudMode:"login", cloudError:"", cloudBusy:false, cloudUser:null, cloudStatus:"signed-out", cloudConflict:null, authChecked:false,
@@ -5205,24 +5207,23 @@
       var dl = daysUntil(g.pago);
       var color = dl<=3 ? "var(--coral)" : dl<=10 ? "var(--amber)" : "var(--mint)";
       var fullyPaid = g.remaining<=0.01;
-      var out = '<div class="mini-card"><div class="mini-row">'+
-        '<span style="font-size:12px;">'+t("card_cutoff_label",{date:dateLabel(g.corte), n:g.count, s:g.count===1?"":"s"})+'</span>'+
-        '<span style="font-family:var(--mono);font-size:12px;">'+fmtMasked(g.total)+'</span></div>'+
-        '<div style="color:'+color+';font-size:11px;margin-top:4px;">'+t("card_pay_before",{date:dateLabel(g.pago)})+' · '+(dl<=0?t("card_due_today"):t("card_due_in_days",{n:dl, s:dl===1?"":"s"}))+'</div>'+
-        '<div style="color:'+(fullyPaid?"var(--mint)":"var(--muted)")+';font-size:11px;margin-top:2px;margin-bottom:8px;">'+(fullyPaid?t("card_covered"):t("card_pending_cutoff",{amount:fmtMasked(g.remaining)}))+'</div>';
-      out += g.expenses.map(renderExpenseRow).join("");
+      var cycKey = item.id+"|"+g.corte.getTime();
+      var cycOpen = ui.cycleOpen && ui.cycleOpen[cycKey]!==undefined ? ui.cycleOpen[cycKey] : dl>=0;
+      var pcut = clampedDate(g.corte.getFullYear(), g.corte.getMonth()-1, item.cutoffDay);
+      var perFrom = new Date(pcut.getFullYear(), pcut.getMonth(), pcut.getDate()+1);
+      var out = '<div class="mini-card"><button data-act="toggle-cycle-open" data-key="'+cycKey+'" data-def="'+(dl>=0?1:0)+'" style="width:100%;text-align:left;background:none;border:none;color:inherit;padding:0;cursor:pointer;font-family:inherit;"><div class="mini-row">'+
+        '<span style="font-size:12px;">'+t("card_cycle_period",{from:dateLabel(perFrom), to:dateLabel(g.corte), n:g.count, s:g.count===1?"":"s"})+'</span>'+
+        '<span style="font-family:var(--mono);font-size:12px;">'+fmtMasked(g.total)+' <span style="color:var(--muted);font-size:10px;">'+(cycOpen?"▲":"▼")+'</span></span></div>'+
+        '<div style="color:'+color+';font-size:11px;margin-top:4px;">'+t("card_pay_before",{date:dateLabel(g.pago)})+' · '+(dl<0?"":(dl<=0?t("card_due_today"):t("card_due_in_days",{n:dl, s:dl===1?"":"s"})))+'</div>'+
+        '<div style="color:'+(fullyPaid?"var(--mint)":"var(--muted)")+';font-size:11px;margin-top:2px;margin-bottom:'+(cycOpen?'8':'0')+'px;">'+(fullyPaid?t("card_covered"):t("card_pending_cutoff",{amount:fmtMasked(g.remaining)}))+'</div></button>';
+      if(cycOpen) out += g.expenses.slice().sort(function(a,b){ return new Date(b.date)-new Date(a.date); }).map(renderExpenseRow).join("");
       out += '</div>';
       return out;
     }
-    upcomingCycles.forEach(function(g){ html += renderCycleCard(g); });
-    if(pastCycles.length){
-      if(showPastCycles){
-        pastCycles.forEach(function(g){ html += renderCycleCard(g); });
-        html += '<button class="mini-add" style="color:var(--muted);margin-bottom:8px;" data-act="toggle-past-cycles" data-id="'+item.id+'">'+t("card_hide_past_cutoffs")+'</button>';
-      }else{
-        html += '<button class="mini-add" style="color:var(--muted);margin-bottom:8px;" data-act="toggle-past-cycles" data-id="'+item.id+'">'+t("card_view_past_cutoffs",{n:pastCycles.length, s:pastCycles.length===1?"":"s"})+'</button>';
-      }
-    }
+    /* todos los cortes, del más nuevo al más viejo; cada uno se contrae/expande
+       (abiertos los vigentes, contraídos los ya vencidos) */
+    schedule.cycles.slice().sort(function(a,b){ return b.corte.getTime()-a.corte.getTime(); })
+      .forEach(function(g){ html += renderCycleCard(g); });
     if(schedule.unassigned.count>0){
       html += '<div class="mini-card"><div class="empty" style="margin-bottom:8px;">'+t("card_unassigned",{n:schedule.unassigned.count, s:schedule.unassigned.count===1?"":"s", amount:fmtMasked(schedule.unassigned.total)})+'</div>';
       html += schedule.unassigned.expenses.map(renderExpenseRow).join("");
@@ -5538,7 +5539,7 @@
       return html;
     }
     if(hiddenCount>0) html += '<button class="mini-add" style="margin-top:8px;" data-act="restore-statements" data-card="'+item.id+'">'+t("stmt_restore_hidden",{n:hiddenCount})+'</button>';
-    list.forEach(function(s){
+    list.forEach(function(s, listIdx){
       var statusColor = (s.status==="covered"||s.status==="paidLate") ? "var(--mint)" : s.status==="open" ? "var(--blue)" : "var(--coral)";
       var statusLabel = t("stmt_status_"+s.status);
       function line(label, amount, color, sign){
@@ -5547,10 +5548,16 @@
           '<span style="font-family:var(--mono);color:'+(color||"var(--text)")+';">'+(sign||"")+fmtMasked(amount)+'</span></div>';
       }
       html += '<div class="mini-card" style="margin-top:8px;border-left:3px solid '+statusColor+';">';
-      html += '<div class="mini-row"><span style="font-size:12px;font-weight:600;">'+t("stmt_cutoff",{date:dateLabelFull(s.corte)})+'</span>'+
-        '<span style="font-family:var(--mono);font-size:12px;">'+fmtMasked(s.total)+'</span></div>';
-      html += '<div style="color:var(--muted);font-size:10px;margin-top:2px;">'+t("stmt_pay_before",{date:dateLabelFull(s.pago)})+'</div>';
-      html += '<div style="color:'+statusColor+';font-size:11px;font-weight:600;margin:4px 0 6px;">'+statusLabel+'</div>';
+      /* periodo que abarca: del día siguiente al corte anterior hasta este corte */
+      var perStart = s.prevCorte ? new Date(s.prevCorte.getFullYear(), s.prevCorte.getMonth(), s.prevCorte.getDate()+1)
+        : (function(){ var pc = clampedDate(s.corte.getFullYear(), s.corte.getMonth()-1, item.cutoffDay); return new Date(pc.getFullYear(), pc.getMonth(), pc.getDate()+1); })();
+      var stmtOpen = ui.stmtOpen && ui.stmtOpen[item.id+"|"+s.key]!==undefined ? ui.stmtOpen[item.id+"|"+s.key] : listIdx===0;
+      html += '<button data-act="toggle-stmt-open" data-key="'+item.id+'|'+s.key+'" data-def="'+(listIdx===0?1:0)+'" style="width:100%;text-align:left;background:none;border:none;color:inherit;padding:0;cursor:pointer;font-family:inherit;">'+
+        '<div class="mini-row"><span style="font-size:12px;font-weight:600;">'+t("stmt_period",{from:dateLabel(perStart), to:dateLabelFull(s.corte)})+'</span>'+
+        '<span style="font-family:var(--mono);font-size:12px;">'+fmtMasked(s.total)+' <span style="color:var(--muted);font-size:10px;">'+(stmtOpen?"▲":"▼")+'</span></span></div>'+
+        '<div style="color:var(--muted);font-size:10px;margin-top:2px;">'+t("stmt_pay_before",{date:dateLabelFull(s.pago)})+'</div>'+
+        '<div style="color:'+statusColor+';font-size:11px;font-weight:600;margin:4px 0 '+(stmtOpen?'6':'0')+'px;">'+statusLabel+'</div></button>';
+      if(stmtOpen){
       if(Math.abs(s.carry)>0.5 && s.carry>0) html += line(t("stmt_carry"), s.carry, "var(--coral)", "+ ");
       if(s.gastosCount>0) html += line(t("stmt_gastos",{n:s.gastosCount}), s.gastos, null, "+ ");
       s.msiLines.forEach(function(l){ html += line(esc(l.desc)+' · '+l.n+'/'+l.of, l.amount, "var(--amber)", "+ "); });
@@ -5617,6 +5624,7 @@
         }
         html += '</div>';
       }
+      }
       html += '</div>';
     });
     var seenPay = {};
@@ -5629,7 +5637,7 @@
       });
       html += '</div>';
     }
-    html += '<div style="color:var(--muted);font-size:10px;margin-top:8px;line-height:1.4;">'+t("stmt_reconstructed_note")+' <span style="opacity:.6;">· build v98</span>'+'</div>';
+    html += '<div style="color:var(--muted);font-size:10px;margin-top:8px;line-height:1.4;">'+t("stmt_reconstructed_note")+' <span style="opacity:.6;">· build v100</span>'+'</div>';
     html += '</div>';
     return html;
   }
@@ -6850,7 +6858,18 @@
       var osId = el.getAttribute("data-id");
       ui.openCard = osId;
       ui.cardTab[osId] = "statements";
+      var osCard = data.cards.find(function(c){return c.id===osId;});
+      var osStm = osCard ? lastStatementWithInterestDue(osCard) : null;
+      if(osStm){ ui.stmtOpen = ui.stmtOpen || {}; ui.stmtOpen[osId+"|"+osStm.key] = true; }
       render();
+    }else if(act==="toggle-cycle-open"){
+      var cok = el.getAttribute("data-key"); ui.cycleOpen = ui.cycleOpen || {};
+      var ccur = ui.cycleOpen[cok]!==undefined ? ui.cycleOpen[cok] : el.getAttribute("data-def")==="1";
+      ui.cycleOpen[cok] = !ccur; render();
+    }else if(act==="toggle-stmt-open"){
+      var sok = el.getAttribute("data-key"); ui.stmtOpen = ui.stmtOpen || {};
+      var curOpen = ui.stmtOpen[sok]!==undefined ? ui.stmtOpen[sok] : el.getAttribute("data-def")==="1";
+      ui.stmtOpen[sok] = !curOpen; render();
     }else if(act==="toggle-stmt-mov"){
       var mk = el.getAttribute("data-key"); ui.stmtMov = ui.stmtMov || {}; ui.stmtMov[mk] = !ui.stmtMov[mk]; render();
     }else if(act==="delete-stmt-expense"){
