@@ -408,7 +408,7 @@
       stmt_orphans_title:"Pagos fuera de cualquier estado", stmt_orphans_note:"No se aplican a ningún estado (fecha fuera de rango o quitados a mano). Siguen en tu lista de Pagos; ahí se eliminan.", stmt_detach:"quitar", stmt_detach_title:"Quitar del estado (no borra el pago)", stmt_reattach:"devolver",
       stmt_show_mov:"Ver movimientos ({n})", stmt_hide_mov:"Ocultar movimientos", stmt_delete:"Eliminar estado", stmt_movement_payment:"Pago",
       stmt_restore_hidden:"↺ Restaurar {n} estado(s) eliminado(s)",
-      stmt_confirm_delete:"¿Eliminar este estado de cuenta del historial? Tus gastos y pagos NO se borran ni cambian tus saldos; puedes restaurarlo después.",
+      stmt_confirm_delete:"¿Eliminar este estado de cuenta del historial? Ya no se arrastrará su saldo pendiente a los estados siguientes. Tus gastos y pagos NO se borran y el saldo real de la tarjeta no cambia; puedes restaurarlo después.",
       stmt_confirm_del_expense:"¿Eliminar este gasto? Se descuenta del saldo de la tarjeta.", stmt_confirm_del_payment:"¿Eliminar este pago? Se devuelve al saldo de la tarjeta.",
       stmt_status_paidLate:"✓ Cubierto fuera de fecha — puede haber generado intereses",
       stmt_status_open:"A pagar", stmt_status_covered:"✓ Cubierto a tiempo", stmt_status_partial:"⚠ Pago parcial — genera intereses", stmt_status_unpaid:"✗ Sin pagar — genera intereses",
@@ -772,7 +772,7 @@
       stmt_orphans_title:"Payments outside any statement", stmt_orphans_note:"Not applied to any statement (date out of range or removed by hand). They stay in your Payments list, where you can delete them.", stmt_detach:"remove", stmt_detach_title:"Remove from statement (does not delete the payment)", stmt_reattach:"restore",
       stmt_show_mov:"View movements ({n})", stmt_hide_mov:"Hide movements", stmt_delete:"Delete statement", stmt_movement_payment:"Payment",
       stmt_restore_hidden:"↺ Restore {n} deleted statement(s)",
-      stmt_confirm_delete:"Delete this statement from the history? Your expenses and payments are NOT deleted and balances don't change; you can restore it later.",
+      stmt_confirm_delete:"Delete this statement from the history? Its unpaid balance will no longer carry into later statements. Your expenses and payments are NOT deleted and the card's real balance doesn't change; you can restore it later.",
       stmt_confirm_del_expense:"Delete this expense? It is removed from the card balance.", stmt_confirm_del_payment:"Delete this payment? It is returned to the card balance.",
       stmt_status_paidLate:"✓ Covered late — may have accrued interest",
       stmt_status_open:"To pay", stmt_status_covered:"✓ Covered on time", stmt_status_partial:"⚠ Partial payment — accrues interest", stmt_status_unpaid:"✗ Unpaid — accrues interest",
@@ -1322,7 +1322,7 @@
         onTime:onTime, late:late, linked:linked, payList:payList, expenseList:inCycle.map(function(e){return {id:e.id, description:e.description, amount:e.amount, date:e.date};}), hidden:(card.hiddenStatements||[]).indexOf(key)>=0, linkedList:linkedList, lateApplied:lateApplied, shortfall:shortfall, status:status, isOpen:isOpen,
         interestRegistered:interestRegistered, interestEstimate:interestEstimate, hasRate:rate>0
       });
-      carry = carry + gastos + msiTotal + defTotal - onTime - late - linked;
+      carry = statements[statements.length-1].hidden ? 0 : (carry + gastos + msiTotal + defTotal - onTime - late - linked); // un estado eliminado ya no arrastra su saldo
     });
     return statements;
   }
