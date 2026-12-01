@@ -405,7 +405,7 @@
       stmt_paid_on_time:"Pagado a tiempo", stmt_late:"Pagos fuera de fecha (se aplican al siguiente estado)", stmt_shortfall:"Faltó cubrir",
       stmt_linked_payment:"Pago ligado ({date})", stmt_unlink:"desligar", stmt_late_applied:"Pagos fuera de fecha (cubren este estado, pero ya generó interés)",
       stmt_link_btn:"🔗 Ligar un pago a este estado", stmt_link_pick:"Elige el pago que corresponde a este estado:", stmt_link_none:"No hay pagos registrados.", stmt_link_moved:"ya ligado a otro",
-      stmt_orphans_title:"Pagos fuera de cualquier estado", stmt_orphans_note:"Fechas anteriores al primer corte o posteriores al corte vigente; no se aplican a ningún estado.",
+      stmt_orphans_title:"Pagos fuera de cualquier estado", stmt_orphans_note:"No se aplican a ningún estado (fecha fuera de rango o quitados a mano). Siguen en tu lista de Pagos; ahí se eliminan.", stmt_detach:"quitar", stmt_detach_title:"Quitar del estado (no borra el pago)", stmt_reattach:"devolver",
       stmt_show_mov:"Ver movimientos ({n})", stmt_hide_mov:"Ocultar movimientos", stmt_delete:"Eliminar estado", stmt_movement_payment:"Pago",
       stmt_restore_hidden:"↺ Restaurar {n} estado(s) eliminado(s)",
       stmt_confirm_delete:"¿Eliminar este estado de cuenta del historial? Tus gastos y pagos NO se borran ni cambian tus saldos; puedes restaurarlo después.",
@@ -769,7 +769,7 @@
       stmt_paid_on_time:"Paid on time", stmt_late:"Late payments (applied to the next statement)", stmt_shortfall:"Not covered",
       stmt_linked_payment:"Linked payment ({date})", stmt_unlink:"unlink", stmt_late_applied:"Late payments (cover this statement, but interest already accrued)",
       stmt_link_btn:"🔗 Link a payment to this statement", stmt_link_pick:"Pick the payment that belongs to this statement:", stmt_link_none:"No payments recorded.", stmt_link_moved:"already linked elsewhere",
-      stmt_orphans_title:"Payments outside any statement", stmt_orphans_note:"Dated before the first cutoff or after the current one; not applied to any statement.",
+      stmt_orphans_title:"Payments outside any statement", stmt_orphans_note:"Not applied to any statement (date out of range or removed by hand). They stay in your Payments list, where you can delete them.", stmt_detach:"remove", stmt_detach_title:"Remove from statement (does not delete the payment)", stmt_reattach:"restore",
       stmt_show_mov:"View movements ({n})", stmt_hide_mov:"Hide movements", stmt_delete:"Delete statement", stmt_movement_payment:"Payment",
       stmt_restore_hidden:"↺ Restore {n} deleted statement(s)",
       stmt_confirm_delete:"Delete this statement from the history? Your expenses and payments are NOT deleted and balances don't change; you can restore it later.",
@@ -1294,6 +1294,7 @@
       var total = Math.max(0, carry + gastos + msiTotal + defTotal);
       var onTime = 0, late = 0, linked = 0, linkedList = [], payList = [];
       (card.payments||[]).forEach(function(p){
+        if(p.statementKey==="none") return; // quitado de los estados (sigue en Pagos)
         var lk = payLinkKey(p);
         if(lk){
           if(lk===key){ linked += p.amount; linkedList.push({id:p.id, date:p.date, amount:p.amount}); payList.push({id:p.id, date:p.date, amount:p.amount, kind:"linked"}); }
@@ -5420,7 +5421,7 @@
           html += '<div style="display:flex;justify-content:space-between;align-items:center;gap:6px;font-size:11px;padding:2px 0;"><span style="color:var(--muted);">'+dateLabelFull(e.date)+' · '+esc(e.description||"")+'</span><span style="font-family:var(--mono);">'+fmtMasked(e.amount)+' <button class="mini-add" style="color:var(--coral);padding:0 4px;" data-act="delete-stmt-expense" data-card="'+item.id+'" data-exp="'+e.id+'">🗑</button></span></div>';
         });
         s.payList.forEach(function(p){
-          html += '<div style="display:flex;justify-content:space-between;align-items:center;gap:6px;font-size:11px;padding:2px 0;"><span style="color:var(--mint);">'+dateLabelFull(p.date)+' · '+t("stmt_movement_payment")+'</span><span style="font-family:var(--mono);color:var(--mint);">− '+fmtMasked(p.amount)+' <button class="mini-add" style="color:var(--coral);padding:0 4px;" data-act="delete-stmt-payment" data-card="'+item.id+'" data-pay="'+p.id+'">🗑</button></span></div>';
+          html += '<div style="display:flex;justify-content:space-between;align-items:center;gap:6px;font-size:11px;padding:2px 0;"><span style="color:var(--mint);">'+dateLabelFull(p.date)+' · '+t("stmt_movement_payment")+'</span><span style="font-family:var(--mono);color:var(--mint);">− '+fmtMasked(p.amount)+' <button class="mini-add" style="padding:0 4px;" title="'+t("stmt_detach_title")+'" data-act="detach-stmt-payment" data-card="'+item.id+'" data-pay="'+p.id+'">'+t("stmt_detach")+'</button></span></div>';
         });
         html += '</div>';
       }
@@ -5431,7 +5432,7 @@
           html += '<div style="margin-top:8px;"><div style="color:var(--muted);font-size:10px;margin-bottom:4px;">'+t("stmt_link_pick")+'</div>';
           if(!cand.length) html += '<div style="color:var(--muted);font-size:11px;">'+t("stmt_link_none")+'</div>';
           cand.forEach(function(p){
-            html += '<button class="mini-add" style="display:flex;justify-content:space-between;width:100%;margin-bottom:3px;" data-act="link-payment" data-card="'+item.id+'" data-key="'+s.key+'" data-pay="'+p.id+'"><span>'+dateLabelFull(p.date)+(p.statementKey?' · '+t("stmt_link_moved"):'')+'</span><span style="font-family:var(--mono);">'+fmtMasked(p.amount)+'</span></button>';
+            html += '<button class="mini-add" style="display:flex;justify-content:space-between;width:100%;margin-bottom:3px;" data-act="link-payment" data-card="'+item.id+'" data-key="'+s.key+'" data-pay="'+p.id+'"><span>'+dateLabelFull(p.date)+(p.statementKey&&p.statementKey!=="none"?' · '+t("stmt_link_moved"):'')+'</span><span style="font-family:var(--mono);">'+fmtMasked(p.amount)+'</span></button>';
           });
           html += '<button class="btn-cancel" style="margin-top:4px;" data-act="cancel-link-form">'+t("btn_cancel")+'</button></div>';
         }else if(s.status!=="covered"){
@@ -5468,7 +5469,7 @@
     if(orphans.length){
       html += '<div class="mini-card" style="margin-top:8px;"><div style="font-size:12px;font-weight:600;">'+t("stmt_orphans_title")+'</div><div style="color:var(--muted);font-size:10px;margin:2px 0 6px;">'+t("stmt_orphans_note")+'</div>';
       orphans.forEach(function(p){
-        html += '<div style="display:flex;justify-content:space-between;align-items:center;gap:6px;font-size:11px;padding:2px 0;"><span style="color:var(--mint);">'+dateLabelFull(p.date)+'</span><span style="font-family:var(--mono);color:var(--mint);">'+fmtMasked(p.amount)+' <button class="mini-add" style="color:var(--coral);padding:0 4px;" data-act="delete-stmt-payment" data-card="'+item.id+'" data-pay="'+p.id+'">🗑</button></span></div>';
+        html += '<div style="display:flex;justify-content:space-between;align-items:center;gap:6px;font-size:11px;padding:2px 0;"><span style="color:var(--mint);">'+dateLabelFull(p.date)+'</span><span style="font-family:var(--mono);color:var(--mint);">'+fmtMasked(p.amount)+(p.statementKey==="none" ? ' <button class="mini-add" style="padding:0 4px;" data-act="unlink-payment" data-card="'+item.id+'" data-pay="'+p.id+'">'+t("stmt_reattach")+'</button>' : '')+'</span></div>';
       });
       html += '</div>';
     }
@@ -6698,8 +6699,8 @@
       var mk = el.getAttribute("data-key"); ui.stmtMov = ui.stmtMov || {}; ui.stmtMov[mk] = !ui.stmtMov[mk]; render();
     }else if(act==="delete-stmt-expense"){
       if(confirm(t("stmt_confirm_del_expense"))) deleteExpense(el.getAttribute("data-card"), el.getAttribute("data-exp"));
-    }else if(act==="delete-stmt-payment"){
-      if(confirm(t("stmt_confirm_del_payment"))) deletePayment(el.getAttribute("data-card"), el.getAttribute("data-pay"));
+    }else if(act==="detach-stmt-payment"){
+      setPaymentStatement(el.getAttribute("data-card"), el.getAttribute("data-pay"), "none");
     }else if(act==="delete-statement"){
       if(confirm(t("stmt_confirm_delete"))) setStatementHidden(el.getAttribute("data-card"), el.getAttribute("data-key"), true);
     }else if(act==="restore-statements"){
