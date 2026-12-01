@@ -428,6 +428,9 @@
       card_covered:"✓ ya cubierto con tus pagos", card_pending_cutoff:"pendiente de este corte: {amount}",
       card_hide_past_cutoffs:"Ocultar cortes anteriores", card_view_past_cutoffs:"Ver {n} corte{s} anterior{es}",
       card_unassigned:"{n} gasto{s} sin ciclo asignado ({amount}) — agrega el día de corte y de pago para ordenarlos",
+      bulk_btn:"📋 varios", bulk_title:"Registrar varios gastos", bulk_hint:"Escribe una partida por renglón o pega desde Excel (Fecha, Descripción, Monto, Categoría).",
+      bulk_col_date:"Fecha", bulk_col_desc:"Descripción", bulk_col_amount:"Monto", bulk_col_cat:"Categoría", bulk_add_row:"+ fila", bulk_total:"Total", bulk_save:"Registrar {n}",
+      bulk_err_none:"Escribe al menos un gasto con monto.", bulk_err_rows:"Revisa el monto de la(s) fila(s): {rows}.", bulk_done:"{n} gastos registrados", bulk_switch:"📋 Cargar varios a la vez",
       exp_modal_edit:"Editar gasto", exp_modal_new:"Nuevo gasto", exp_desc_placeholder:"Descripción (ej. Supermercado)",
       exp_amount_placeholder:"Monto", form_category_label:"Categoría", chip_amount_placeholder:"monto", nav_menu_aria:"Menú",
 
@@ -792,6 +795,9 @@
       card_covered:"✓ already covered by your payments", card_pending_cutoff:"pending on this cutoff: {amount}",
       card_hide_past_cutoffs:"Hide past cutoffs", card_view_past_cutoffs:"View {n} past cutoff{s}",
       card_unassigned:"{n} expense{s} without a cycle assigned ({amount}) — add the cutoff and payment day to sort them",
+      bulk_btn:"📋 several", bulk_title:"Add several expenses", bulk_hint:"Type one item per row or paste from Excel (Date, Description, Amount, Category).",
+      bulk_col_date:"Date", bulk_col_desc:"Description", bulk_col_amount:"Amount", bulk_col_cat:"Category", bulk_add_row:"+ row", bulk_total:"Total", bulk_save:"Add {n}",
+      bulk_err_none:"Enter at least one expense with an amount.", bulk_err_rows:"Check the amount in row(s): {rows}.", bulk_done:"{n} expenses added", bulk_switch:"📋 Add several at once",
       exp_modal_edit:"Edit expense", exp_modal_new:"New expense", exp_desc_placeholder:"Description (e.g. Grocery store)",
       exp_amount_placeholder:"Amount", form_category_label:"Category", chip_amount_placeholder:"amount", nav_menu_aria:"Menu",
 
@@ -1004,7 +1010,7 @@
              expenseForm:null, expenseEditId:null, deferredForm:null, deferredEditId:null, modal:null,
              apiKeyModal:false, backupModal:false, backupMessage:"", scanningCard:null, scanError:"", expenseDraft:null,
              reconcileBusy:false, reconcileError:"", reconcileResult:null, reconcileTarget:null, reconcileManualForm:null, showPastCycles:null,
-             openSubsections:{}, adjustDeferredTarget:null, editCreditTarget:null, cardTab:{}, interestForm:null, linkForm:null, stmtMov:{},
+             openSubsections:{}, adjustDeferredTarget:null, editCreditTarget:null, cardTab:{}, interestForm:null, linkForm:null, stmtMov:{}, bulkForm:null, bulkRows:[], bulkError:"",
              personalCreditForm:null, tab:"resumen", analysisQuery:"", donutSelected:null, chartPeriod:"all", timelinePeriod:30, toast:null,
              movQuery:"", movCategory:"", movCard:"", movMonth:"", extraPayment:0, movCardPicker:false, deferredInstallPrompt:null, reassignCategory:null, updateAvailable:false, devModeModal:false, renamingCategory:null,
              cloudModal:false, cloudMode:"login", cloudError:"", cloudBusy:false, cloudUser:null, cloudStatus:"signed-out", cloudConflict:null, authChecked:false,
@@ -3166,6 +3172,8 @@
   function render(){
     var app = document.getElementById("app");
     app.addEventListener("click", onClick); /* idempotente: seguro llamarlo en cada render */
+    app.addEventListener("paste", onBulkPaste);
+    app.addEventListener("input", onBulkInput);
     if(!ui.authChecked){
       app.innerHTML = renderAuthLoadingScreen();
       return;
@@ -3268,6 +3276,7 @@
     }
     html += renderModal();
     html += renderExpenseFormModal();
+    html += renderBulkFormModal();
     html += renderPaymentFormModal();
     html += renderApiKeyModal();
     html += renderReconcileResultModal();
@@ -5124,6 +5133,7 @@
     html += '<input type="file" accept="image/*,.pdf,application/pdf" id="receipt-input-'+item.id+'" style="display:none;" />';
     html += '<button class="mini-add" style="color:var(--amber);" data-act="scan-receipt" data-id="'+item.id+'" '+(scanning?"disabled":"")+'>'+(scanning?t("card_scanning"):t("card_scan_receipt"))+'</button>';
     if(ui.expenseForm !== item.id){
+      html += '<button class="mini-add" data-act="show-bulk-form" data-id="'+item.id+'">'+t("bulk_btn")+'</button>';
       html += '<button class="mini-add" data-act="show-expense-form" data-id="'+item.id+'">'+t("card_register_expense")+'</button>';
     }
     html += '</div>';
@@ -5223,6 +5233,144 @@
     return html;
   }
 
+  /* ---------- Carga de varios gastos a la vez (tipo hoja de cálculo) ---------- */
+  function newBulkRows(n){
+    var today = new Date().toISOString().slice(0,10), out = [];
+    for(var i=0;i<n;i++) out.push({date:today, desc:"", amount:"", cat:"Otros"});
+    return out;
+  }
+  function readBulkRows(){
+    if(!ui.bulkForm) return;
+    ui.bulkRows = ui.bulkRows.map(function(r,i){
+      var d = document.getElementById("bulk-"+i+"-date"), de = document.getElementById("bulk-"+i+"-desc"),
+          a = document.getElementById("bulk-"+i+"-amt"), c = document.getElementById("bulk-"+i+"-cat");
+      return {date: d?d.value:r.date, desc: de?de.value:r.desc, amount: a?a.value:r.amount, cat: c?c.value:r.cat};
+    });
+  }
+  function parseBulkAmount(v){
+    var str = String(v==null?"":v).replace(/[$\s]/g,"");
+    var neg = /^\(.*\)$/.test(str);
+    str = str.replace(/[()]/g,"").replace(/,/g,"");
+    var n = parseFloat(str);
+    return isNaN(n) ? NaN : Math.abs(neg?-n:n);
+  }
+  function parseBulkDate(str){
+    var m = String(str).trim().match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/);
+    var y,mo,d;
+    if(m){ y=+m[1]; mo=+m[2]; d=+m[3]; }
+    else{
+      m = String(str).trim().match(/^(\d{1,2})[\/\-.](\d{1,2})[\/\-.](\d{2}|\d{4})$/);
+      if(!m) return null;
+      d=+m[1]; mo=+m[2]; y=+m[3]; if(y<100) y+=2000;
+    }
+    if(mo<1||mo>12||d<1||d>31) return null;
+    return y+"-"+(mo<10?"0":"")+mo+"-"+(d<10?"0":"")+d;
+  }
+  function onBulkPaste(e){
+    var tgt = e.target;
+    if(!ui.bulkForm || !tgt || !tgt.id || tgt.id.indexOf("bulk-")!==0) return;
+    var text = (e.clipboardData||window.clipboardData).getData("text");
+    if(!text || (text.indexOf("\t")<0 && text.indexOf("\n")<0)) return; // pegado normal de un solo valor
+    e.preventDefault();
+    readBulkRows();
+    var start = parseInt(tgt.id.split("-")[1],10)||0;
+    var cats = (data.categories||DEFAULT_CATEGORIES);
+    var lines = text.replace(/\r/g,"").split("\n").filter(function(l){ return l.trim()!==""; });
+    var parsed = [];
+    lines.forEach(function(line){
+      var cells = line.split("\t").map(function(c){ return c.trim(); });
+      if(cells.some(function(c){ return /^(fecha|date|monto|amount)$/i.test(c); })) return; // encabezado
+      var row = {date:null, desc:[], amount:null, cat:null};
+      cells.forEach(function(c){
+        if(c==="") return;
+        var dt = row.date===null ? parseBulkDate(c) : null;
+        var cat = row.cat===null ? cats.find(function(k){ return k.toLowerCase()===c.toLowerCase(); }) : null;
+        if(dt) row.date = dt;
+        else if(cat) row.cat = cat;
+        else if(row.amount===null && /^[\s$()\-]*[\d.,]+\s*$/.test(c)) row.amount = parseBulkAmount(c);
+        else row.desc.push(c);
+      });
+      parsed.push({date: row.date || new Date().toISOString().slice(0,10), desc: row.desc.join(" "), amount: row.amount===null?"":String(row.amount), cat: row.cat || "Otros"});
+    });
+    parsed.forEach(function(p,k){
+      var idx = start+k;
+      while(ui.bulkRows.length<=idx) ui.bulkRows.push({date:p.date, desc:"", amount:"", cat:"Otros"});
+      ui.bulkRows[idx] = p;
+    });
+    ui.bulkError = "";
+    render();
+  }
+  function onBulkInput(e){
+    var tgt = e.target;
+    if(!ui.bulkForm || !tgt || !tgt.id || !/^bulk-\d+-amt$/.test(tgt.id)) return;
+    var total = 0, n = 0;
+    for(var i=0;i<ui.bulkRows.length;i++){
+      var a = document.getElementById("bulk-"+i+"-amt");
+      var v = a ? parseBulkAmount(a.value) : NaN;
+      if(v>0){ total += v; n++; }
+    }
+    var te = document.getElementById("bulk-total"); if(te) te.textContent = fmt(total);
+    var be = document.getElementById("bulk-save-btn"); if(be) be.textContent = t("bulk_save",{n:n});
+  }
+  function registerExpensesBulk(cardId, list){
+    if(!list.length) return;
+    var ids = [], sum = 0;
+    var cards = data.cards.map(function(c){
+      if(c.id!==cardId) return c;
+      var added = list.map(function(r){
+        var id = uid(); ids.push(id); sum += r.amount;
+        return {id:id, description:r.desc||"Gasto", amount:r.amount, date:new Date(r.date+"T12:00:00").toISOString(), category:r.cat||"Otros"};
+      });
+      var expenses = (c.expenses||[]).concat(added);
+      if(c.type==="debito") return Object.assign({}, c, {expenses:expenses});
+      return Object.assign({}, c, {balance:+(c.balance+sum).toFixed(2), expenses:expenses});
+    });
+    persist(withHistory(Object.assign({}, data, {cards:cards})));
+    showUndoToast(t("bulk_done",{n:list.length}), function(){
+      var cs = data.cards.map(function(c){
+        if(c.id!==cardId) return c;
+        var expenses = (c.expenses||[]).filter(function(e){ return ids.indexOf(e.id)<0; });
+        if(c.type==="debito") return Object.assign({}, c, {expenses:expenses});
+        return Object.assign({}, c, {balance:Math.max(0, +(c.balance-sum).toFixed(2)), expenses:expenses});
+      });
+      persist(withHistory(Object.assign({}, data, {cards:cs})));
+    });
+  }
+  function renderBulkFormModal(){
+    if(!ui.bulkForm) return "";
+    var item = data.cards.find(function(c){ return c.id===ui.bulkForm; });
+    if(!item) return "";
+    var cats = (data.categories||DEFAULT_CATEGORIES);
+    var inp = 'background:var(--surface3);color:var(--text);border:1px solid transparent;border-radius:8px;padding:7px 8px;font-size:13px;font-family:inherit;outline:none;width:100%;box-sizing:border-box;';
+    var colTpl = '124px minmax(140px,1fr) 96px 120px 28px';
+    var html = '<div class="modal-overlay" data-act="hide-bulk-form-bg"><div class="modal" data-stop="1" style="max-width:680px;max-height:92vh;overflow:auto;">';
+    html += '<div class="modal-head"><h3>'+t("bulk_title")+' · '+esc(item.name)+'</h3><button data-act="hide-bulk-form">✕</button></div>';
+    html += '<div style="color:var(--muted);font-size:11px;margin-bottom:8px;">'+t("bulk_hint")+'</div>';
+    html += '<div style="overflow-x:auto;"><div style="min-width:520px;">';
+    html += '<div style="display:grid;grid-template-columns:'+colTpl+';gap:6px;color:var(--muted);font-size:10px;text-transform:uppercase;margin-bottom:4px;"><span>'+t("bulk_col_date")+'</span><span>'+t("bulk_col_desc")+'</span><span>'+t("bulk_col_amount")+'</span><span>'+t("bulk_col_cat")+'</span><span></span></div>';
+    var total = 0, count = 0;
+    ui.bulkRows.forEach(function(r,i){
+      var av = parseBulkAmount(r.amount); if(av>0){ total+=av; count++; }
+      html += '<div style="display:grid;grid-template-columns:'+colTpl+';gap:6px;margin-bottom:5px;align-items:center;">'+
+        '<input type="date" id="bulk-'+i+'-date" value="'+esc(r.date||"")+'" style="'+inp+'" />'+
+        '<input type="text" id="bulk-'+i+'-desc" list="expense-suggestions" value="'+esc(r.desc||"")+'" style="'+inp+'" />'+
+        '<input type="text" inputmode="decimal" id="bulk-'+i+'-amt" value="'+esc(r.amount||"")+'" style="'+inp+'text-align:right;" />'+
+        '<select id="bulk-'+i+'-cat" style="'+inp+'">'+cats.map(function(c){ return '<option value="'+esc(c)+'" '+(c===r.cat?"selected":"")+'>'+esc(c)+'</option>'; }).join("")+'</select>'+
+        '<button class="icon-btn" style="color:var(--coral);padding:2px;" data-act="bulk-del-row" data-idx="'+i+'">✕</button></div>';
+    });
+    html += '</div></div>';
+    var allDescriptions = [];
+    data.cards.forEach(function(c){ (c.expenses||[]).forEach(function(e){ if(allDescriptions.indexOf(e.description)===-1) allDescriptions.push(e.description); }); });
+    html += '<datalist id="expense-suggestions">'+allDescriptions.sort().map(function(d){ return '<option value="'+esc(d)+'"></option>'; }).join("")+'</datalist>';
+    html += '<div style="display:flex;justify-content:space-between;align-items:center;margin:6px 0 8px;"><button class="mini-add" data-act="bulk-add-row">'+t("bulk_add_row")+'</button>'+
+      '<span style="font-size:12px;color:var(--muted);">'+t("bulk_total")+': <b id="bulk-total" style="font-family:var(--mono);color:var(--text);">'+fmt(total)+'</b></span></div>';
+    if(ui.bulkError) html += '<div style="color:var(--coral);font-size:11px;margin-bottom:8px;">'+esc(ui.bulkError)+'</div>';
+    html += '<div class="form-actions"><button class="btn-cancel" data-act="hide-bulk-form">'+t("btn_cancel")+'</button>'+
+      '<button class="btn-save" id="bulk-save-btn" data-act="submit-bulk" data-id="'+item.id+'">'+t("bulk_save",{n:count})+'</button></div>';
+    html += '</div></div>';
+    return html;
+  }
+
   function renderExpenseFormModal(){
     if(!ui.expenseForm) return "";
     var item = data.cards.find(function(c){ return c.id === ui.expenseForm; });
@@ -5237,6 +5385,7 @@
     var expCatVal = editingExp ? (editingExp.category||"Otros") : (draft.category||"Otros");
     var html = '<div class="modal-overlay" data-act="hide-expense-form-bg"><div class="modal" data-stop="1">';
     html += '<div class="modal-head"><h3>'+(editingExp?t("exp_modal_edit"):t("exp_modal_new"))+' · '+esc(item.name)+'</h3><button data-act="hide-expense-form">✕</button></div>';
+    if(!editingExp) html += '<div style="margin:-4px 0 8px;"><button class="mini-add" data-act="show-bulk-form" data-id="'+item.id+'">'+t("bulk_switch")+'</button></div>';
     html += '<input type="text" list="expense-suggestions" placeholder="'+t("exp_desc_placeholder")+'" id="exp-desc-'+item.id+'" value="'+esc(expDescVal)+'" />';
     var allDescriptions = [];
     data.cards.forEach(function(c){ (c.expenses||[]).forEach(function(e){ if(allDescriptions.indexOf(e.description)===-1) allDescriptions.push(e.description); }); });
@@ -5480,7 +5629,7 @@
       });
       html += '</div>';
     }
-    html += '<div style="color:var(--muted);font-size:10px;margin-top:8px;line-height:1.4;">'+t("stmt_reconstructed_note")+' <span style="opacity:.6;">· build v97</span>'+'</div>';
+    html += '<div style="color:var(--muted);font-size:10px;margin-top:8px;line-height:1.4;">'+t("stmt_reconstructed_note")+' <span style="opacity:.6;">· build v98</span>'+'</div>';
     html += '</div>';
     return html;
   }
@@ -6796,6 +6945,36 @@
       }
     }else if(act==="delete-payment"){
       deletePayment(el.getAttribute("data-card"), el.getAttribute("data-pay"));
+    }else if(act==="show-bulk-form"){
+      ui.expenseForm = null; ui.expenseEditId = null; ui.expenseDraft = null;
+      ui.bulkForm = el.getAttribute("data-id"); ui.bulkRows = newBulkRows(8); ui.bulkError = ""; render();
+    }else if(act==="hide-bulk-form"){
+      ui.bulkForm = null; ui.bulkRows = []; ui.bulkError = ""; render();
+    }else if(act==="hide-bulk-form-bg"){
+      if(e.target === el){ ui.bulkForm = null; ui.bulkRows = []; ui.bulkError = ""; render(); }
+    }else if(act==="bulk-add-row"){
+      readBulkRows();
+      var lastB = ui.bulkRows[ui.bulkRows.length-1];
+      ui.bulkRows.push({date: lastB?lastB.date:new Date().toISOString().slice(0,10), desc:"", amount:"", cat:"Otros"}); render();
+    }else if(act==="bulk-del-row"){
+      readBulkRows();
+      ui.bulkRows.splice(parseInt(el.getAttribute("data-idx"),10),1);
+      if(!ui.bulkRows.length) ui.bulkRows = newBulkRows(1);
+      render();
+    }else if(act==="submit-bulk"){
+      readBulkRows();
+      var bcid = el.getAttribute("data-id"), good = [], bad = [];
+      ui.bulkRows.forEach(function(r,i){
+        var hasContent = (r.desc||"").trim()!=="" || String(r.amount||"").trim()!=="";
+        if(!hasContent) return;
+        var amt = parseBulkAmount(r.amount);
+        if(!(amt>0)){ bad.push(i+1); return; }
+        good.push({date:r.date||new Date().toISOString().slice(0,10), desc:(r.desc||"").trim(), amount:amt, cat:r.cat});
+      });
+      if(bad.length){ ui.bulkError = t("bulk_err_rows",{rows:bad.join(", ")}); render(); return; }
+      if(!good.length){ ui.bulkError = t("bulk_err_none"); render(); return; }
+      ui.bulkForm = null; ui.bulkRows = []; ui.bulkError = "";
+      registerExpensesBulk(bcid, good);
     }else if(act==="show-expense-form"){
       ui.expenseForm = el.getAttribute("data-id"); ui.expenseEditId = null; render();
     }else if(act==="hide-expense-form"){
