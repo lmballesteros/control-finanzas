@@ -468,6 +468,12 @@
       def_adjusted:" · ajustada a mano", def_real_amount:"Monto real que te cobró el banco esta cuota (mes {n} de {total})",
       def_adjust_this:"✎ ajustar esta cuota",
 
+      pc_payoff_title:"Si liquidas hoy", pc_payoff_total:"Pagarías para liquidar", pc_payoff_breakdown:"{capital} de capital + {interest} de interés de {days} día(s)",
+      pc_payoff_save:"Te ahorras en intereses", pc_payoff_vs:"vs. {amount} que pagarías si sigues todas las cuotas restantes",
+      pc_payoff_note:"Estimación: confirma con tu banco el monto exacto de liquidación; puede incluir comisiones o calcular el interés al día de otra forma.",
+      pc_import_btn:"📋 Pegar tabla de amortización del banco", pc_import_title:"Importar tabla del banco",
+      pc_import_note:"Pega una fila por mes con tres números: capital, interés y total a pagar (puedes copiar la tabla tal cual; los $ y las comas se ignoran). La app usará exactamente esos montos, incluyendo un primer pago distinto o una última cuota menor.",
+      pc_import_apply:"Importar", pc_import_err:"No encontré filas válidas. Cada renglón necesita capital, interés y total.",
       pc_calib_btn:"🎯 Calibrar con mi mensualidad real", pc_calib_title:"Calibrar con tu mensualidad real",
       pc_calib_note:"Escribe lo que el banco te cobra cada mes (ya con IVA). La app calcula la tasa anual que corresponde a esa cuota fija con {months} meses sobre {principal}, y usa ese monto en todas las mensualidades.",
       pc_calib_amount:"Mensualidad real (con IVA)", pc_calib_apply:"Calibrar", pc_calib_err:"Ese monto no alcanza para pagar el préstamo en el plazo: revísalo.",
@@ -839,6 +845,12 @@
       def_adjusted:" · manually adjusted", def_real_amount:"Actual amount the bank charged this installment (month {n} of {total})",
       def_adjust_this:"✎ adjust this installment",
 
+      pc_payoff_title:"If you pay it off today", pc_payoff_total:"You would pay to settle", pc_payoff_breakdown:"{capital} principal + {interest} interest for {days} day(s)",
+      pc_payoff_save:"Interest you save", pc_payoff_vs:"vs. {amount} you would pay by following all remaining installments",
+      pc_payoff_note:"Estimate: confirm the exact payoff amount with your bank; it may include fees or compute interest to the day differently.",
+      pc_import_btn:"📋 Paste bank amortization table", pc_import_title:"Import bank table",
+      pc_import_note:"Paste one row per month with three numbers: principal, interest and total payment ($ and commas are ignored). The app will use exactly those amounts, including a different first payment or a smaller last one.",
+      pc_import_apply:"Import", pc_import_err:"No valid rows found. Each line needs principal, interest and total.",
       pc_calib_btn:"🎯 Calibrate with my real monthly payment", pc_calib_title:"Calibrate with your real monthly payment",
       pc_calib_note:"Enter what the bank charges you each month (VAT included). The app works out the annual rate that matches that fixed payment over {months} months on {principal}, and uses that amount for every installment.",
       pc_calib_amount:"Real monthly payment (VAT included)", pc_calib_apply:"Calibrate", pc_calib_err:"That amount can't pay off the loan in the term: please check it.",
@@ -1018,7 +1030,7 @@
              expenseForm:null, expenseEditId:null, deferredForm:null, deferredEditId:null, modal:null,
              apiKeyModal:false, backupModal:false, backupMessage:"", scanningCard:null, scanError:"", expenseDraft:null,
              reconcileBusy:false, reconcileError:"", reconcileResult:null, reconcileTarget:null, reconcileManualForm:null, showPastCycles:null,
-             openSubsections:{}, adjustDeferredTarget:null, editCreditTarget:null, cardTab:{}, interestForm:null, linkForm:null, stmtMov:{}, bulkForm:null, stmtOpen:{}, cycleOpen:{}, calibratePersonalTarget:null, calibrateError:"", bulkRows:[], bulkError:"",
+             openSubsections:{}, adjustDeferredTarget:null, editCreditTarget:null, cardTab:{}, interestForm:null, linkForm:null, stmtMov:{}, bulkForm:null, stmtOpen:{}, cycleOpen:{}, calibratePersonalTarget:null, calibrateError:"", importPersonalTarget:null, importError:"", bulkRows:[], bulkError:"",
              personalCreditForm:null, tab:"resumen", analysisQuery:"", donutSelected:null, chartPeriod:"all", timelinePeriod:30, toast:null,
              movQuery:"", movCategory:"", movCard:"", movMonth:"", extraPayment:0, movCardPicker:false, deferredInstallPrompt:null, reassignCategory:null, updateAvailable:false, devModeModal:false, renamingCategory:null,
              cloudModal:false, cloudMode:"login", cloudError:"", cloudBusy:false, cloudUser:null, cloudStatus:"signed-out", cloudConflict:null, authChecked:false,
@@ -1965,7 +1977,10 @@
     for(var m=1; m<=months; m++){
       var ov = overrides[m];
       var interest, capital, iva, total;
-      if(ov && ov.total>0){
+      if(ov && ov.total>0 && ov.capital!=null){
+        /* fila tomada tal cual de la tabla de amortización del banco */
+        interest = ov.interest||0; iva = ov.iva||0; capital = Math.min(ov.capital, balance); total = ov.total;
+      }else if(ov && ov.total>0){
         interest = balance*i;
         iva = interest*IVA_RATE;
         capital = Math.max(0, ov.total-interest-iva);
@@ -2038,6 +2053,25 @@
     if(paid >= credit.months) return null;
     var rows = buildAmortizationAdjusted(credit.principal, credit.months, credit.annualRate, credit.overrides);
     return rows[paid];
+  }
+  /* Liquidar hoy: capital pendiente + interés devengado desde el último pago (más IVA si el
+     préstamo lo cobra aparte). Ahorro = lo que seguirías pagando en las cuotas restantes − lo que
+     pagarías hoy. Es una estimación: el banco puede cobrar comisión o calcular el día exacto distinto. */
+  function personalPayoff(credit){
+    var paid = personalElapsed(credit);
+    if(paid >= credit.months) return null;
+    var rows = buildAmortizationAdjusted(credit.principal, credit.months, credit.annualRate, credit.overrides);
+    var capital = paid<=0 ? credit.principal : rows[Math.min(paid,credit.months)-1].balanceAfter;
+    var lastDate = paid>0 ? personalInstallmentDate(credit, paid) : new Date(credit.startDate);
+    var today = new Date(); today.setHours(0,0,0,0);
+    var days = Math.min(30, Math.max(0, Math.round((today.getTime()-new Date(lastDate.getFullYear(), lastDate.getMonth(), lastDate.getDate()).getTime())/86400000)));
+    var accrued = capital * (credit.annualRate/100/12) * days/30;
+    var next = rows[paid];
+    var ivaApplies = next && next.iva>0.001;
+    var iva = ivaApplies ? accrued*IVA_RATE : 0;
+    var total = capital + accrued + iva;
+    var remainingPayments = rows.slice(paid).reduce(function(sum,r){ return sum+r.total; },0);
+    return {capital:capital, accrued:accrued, iva:iva, days:days, total:total, remainingPayments:remainingPayments, savings:Math.max(0, remainingPayments-total)};
   }
   function totalPersonalCreditsDebt(list){
     return (list||[]).reduce(function(s,c){ return s+personalRemaining(c); },0);
@@ -2903,6 +2937,29 @@
     });
     if(rate!==null) persist(withHistory(Object.assign({}, data, {personalCredits:personalCredits})));
     return rate;
+  }
+  /* Importa la tabla de amortización del banco (una fila por mes: capital, interés, total a pagar).
+     Si total − capital − interés sobra (IVA aparte), se guarda como IVA de esa fila. */
+  function parseBankSchedule(text){
+    var rows = [];
+    String(text||"").split(/\r?\n/).forEach(function(line){
+      var nums = (line.replace(/[$\s]+/g," ").match(/-?\d[\d,]*\.?\d*/g)||[]).map(function(x){ return parseFloat(x.replace(/,/g,"")); }).filter(function(x){ return !isNaN(x); });
+      if(nums.length<3) return;
+      var cap = nums[nums.length-3], intr = nums[nums.length-2], tot = nums[nums.length-1];
+      if(!(tot>0) || cap<0 || intr<0) return;
+      var iva = +(tot-cap-intr).toFixed(2); if(iva<0.05) iva = 0;
+      rows.push({capital:cap, interest:intr, iva:iva, total:tot});
+    });
+    return rows;
+  }
+  function importPersonalSchedule(id, rows){
+    var personalCredits = data.personalCredits.map(function(c){
+      if(c.id!==id) return c;
+      var overrides = {}, principal = 0;
+      rows.forEach(function(r,k){ overrides[k+1] = {total:r.total, capital:r.capital, interest:r.interest, iva:r.iva}; principal += r.capital; });
+      return Object.assign({}, c, {principal:+principal.toFixed(2), months:rows.length, overrides:overrides});
+    });
+    persist(withHistory(Object.assign({}, data, {personalCredits:personalCredits})));
   }
   function updateBudget(budget){
     persist(Object.assign({}, data, {budget:budget}));
@@ -4669,6 +4726,16 @@
       '<div class="bar" style="flex:1;"><div class="bar-fill" style="width:'+donePct+'%;background:'+(done?"var(--mint)":"var(--coral)")+'"></div></div>'+
       '<span style="color:var(--muted);font-family:var(--mono);font-size:11px;">'+paid+'/'+credit.months+'</span>'+
       '</div>';
+    var payoff = done ? null : personalPayoff(credit);
+    if(payoff){
+      html += '<div style="background:var(--surface3);border-radius:10px;padding:10px 12px;margin-top:10px;">'+
+        '<div style="color:var(--muted);font-size:10px;text-transform:uppercase;letter-spacing:.04em;margin-bottom:6px;">'+t("pc_payoff_title")+'</div>'+
+        '<div style="display:flex;justify-content:space-between;font-size:12px;"><span style="color:var(--text);">'+t("pc_payoff_total")+'</span><span style="font-family:var(--mono);font-weight:700;">'+fmtMasked(payoff.total)+'</span></div>'+
+        '<div style="color:var(--muted);font-size:10px;margin:2px 0 6px;">'+t("pc_payoff_breakdown",{capital:fmtMasked(payoff.capital), interest:fmtMasked(payoff.accrued+payoff.iva), days:payoff.days})+'</div>'+
+        '<div style="display:flex;justify-content:space-between;font-size:12px;"><span style="color:var(--mint);">'+t("pc_payoff_save")+'</span><span style="font-family:var(--mono);color:var(--mint);font-weight:700;">'+fmtMasked(payoff.savings)+'</span></div>'+
+        '<div style="color:var(--muted);font-size:10px;margin-top:2px;">'+t("pc_payoff_vs",{amount:fmtMasked(payoff.remainingPayments)})+'</div>'+
+        '<div style="color:var(--muted);font-size:10px;margin-top:6px;line-height:1.4;">'+t("pc_payoff_note")+'</div></div>';
+    }
     html += '<div style="display:flex;gap:8px;margin-top:8px;">';
     if(paid>0) html += '<button class="mark-btn" style="color:var(--muted);" data-act="unmark-personal-credit" data-id="'+credit.id+'">'+t("prestamos_unmark")+'</button>';
     if(!done) html += '<button class="mark-btn" data-act="mark-personal-credit" data-id="'+credit.id+'">'+t("prestamos_mark_paid")+'</button>';
@@ -4684,6 +4751,20 @@
           '</div></div>';
       }else{
         html += '<button class="mini-add" style="color:var(--muted);margin-top:8px;" data-act="toggle-adjust-personal" data-id="'+credit.id+'">'+t("def_adjust_this")+'</button>';
+      }
+      var importing = ui.importPersonalTarget === credit.id;
+      if(importing){
+        html += '<div style="margin-top:8px;padding-top:8px;border-top:1px solid var(--hairline);">'+
+          '<div style="color:var(--text);font-size:12px;font-weight:600;margin-bottom:6px;">'+t("pc_import_title")+'</div>'+
+          '<div style="color:var(--muted);font-size:10px;line-height:1.4;margin-bottom:8px;">'+t("pc_import_note")+'</div>'+
+          '<textarea id="pc-import-text-'+credit.id+'" rows="8" placeholder="670.46  220.00  890.46&#10;330.68  559.77  890.46" style="width:100%;box-sizing:border-box;font-family:var(--mono);font-size:12px;background:var(--surface3);color:var(--text);border:none;border-radius:8px;padding:8px;margin-bottom:8px;"></textarea>'+
+          (ui.importError ? '<div style="color:var(--coral);font-size:11px;margin-bottom:8px;">'+esc(ui.importError)+'</div>' : '')+
+          '<div class="form-actions">'+
+          '<button class="btn-cancel" data-act="toggle-import-personal" data-id="'+credit.id+'">'+t("btn_cancel")+'</button>'+
+          '<button class="btn-save" data-act="submit-import-personal" data-id="'+credit.id+'">'+t("pc_import_apply")+'</button>'+
+          '</div></div>';
+      }else{
+        html += '<button class="mini-add" style="color:var(--blue);margin-top:6px;" data-act="toggle-import-personal" data-id="'+credit.id+'">'+t("pc_import_btn")+'</button>';
       }
       var calibrating = ui.calibratePersonalTarget === credit.id;
       if(calibrating){
@@ -5732,7 +5813,7 @@
       });
       html += '</div>';
     }
-    html += '<div style="color:var(--muted);font-size:10px;margin-top:8px;line-height:1.4;">'+t("stmt_reconstructed_note")+' <span style="opacity:.6;">· build v106</span>'+'</div>';
+    html += '<div style="color:var(--muted);font-size:10px;margin-top:8px;line-height:1.4;">'+t("stmt_reconstructed_note")+' <span style="opacity:.6;">· build v108</span>'+'</div>';
     html += '</div>';
     return html;
   }
@@ -6862,6 +6943,14 @@
         ui.adjustPersonalTarget = null;
         updatePersonalCreditOverride(spid, pMonthNum, pNewTotal);
       }
+    }else if(act==="toggle-import-personal"){
+      var tipId = el.getAttribute("data-id");
+      ui.importPersonalTarget = ui.importPersonalTarget===tipId ? null : tipId; ui.importError = ""; render();
+    }else if(act==="submit-import-personal"){
+      var sipId = el.getAttribute("data-id");
+      var sipRows = parseBankSchedule(document.getElementById("pc-import-text-"+sipId).value);
+      if(sipRows.length<2){ ui.importError = t("pc_import_err"); render(); }
+      else { ui.importPersonalTarget = null; ui.importError = ""; importPersonalSchedule(sipId, sipRows); }
     }else if(act==="toggle-calibrate-personal"){
       var tcpId = el.getAttribute("data-id");
       ui.calibratePersonalTarget = ui.calibratePersonalTarget===tcpId ? null : tcpId; ui.calibrateError = ""; render();
