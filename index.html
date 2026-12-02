@@ -468,6 +468,7 @@
       def_adjusted:" · ajustada a mano", def_real_amount:"Monto real que te cobró el banco esta cuota (mes {n} de {total})",
       def_adjust_this:"✎ ajustar esta cuota",
 
+      pc_capital_of:"capital pendiente de {amount} · {rate}% anual", pc_pace_total:"Al ritmo actual pagarías", pc_pace_breakdown:"{n} cuotas restantes, de las cuales {interest} son intereses",
       pc_payoff_title:"Si liquidas hoy", pc_payoff_total:"Pagarías para liquidar", pc_payoff_breakdown:"{capital} de capital + {interest} de interés de {days} día(s)",
       pc_payoff_save:"Te ahorras en intereses", pc_payoff_vs:"vs. {amount} que pagarías si sigues todas las cuotas restantes",
       pc_payoff_note:"Estimación: confirma con tu banco el monto exacto de liquidación; puede incluir comisiones o calcular el interés al día de otra forma.",
@@ -845,6 +846,7 @@
       def_adjusted:" · manually adjusted", def_real_amount:"Actual amount the bank charged this installment (month {n} of {total})",
       def_adjust_this:"✎ adjust this installment",
 
+      pc_capital_of:"principal outstanding of {amount} · {rate}% APR", pc_pace_total:"At your current pace you would pay", pc_pace_breakdown:"{n} installments left, of which {interest} is interest",
       pc_payoff_title:"If you pay it off today", pc_payoff_total:"You would pay to settle", pc_payoff_breakdown:"{capital} principal + {interest} interest for {days} day(s)",
       pc_payoff_save:"Interest you save", pc_payoff_vs:"vs. {amount} you would pay by following all remaining installments",
       pc_payoff_note:"Estimate: confirm the exact payoff amount with your bank; it may include fees or compute interest to the day differently.",
@@ -2057,6 +2059,16 @@
   /* Liquidar hoy: capital pendiente + interés devengado desde el último pago (más IVA si el
      préstamo lo cobra aparte). Ahorro = lo que seguirías pagando en las cuotas restantes − lo que
      pagarías hoy. Es una estimación: el banco puede cobrar comisión o calcular el día exacto distinto. */
+  /* Si el préstamo viene de la tabla del banco, la tasa real se deduce de ella
+     (interés de la 2.ª fila ÷ saldo anterior); si no, es la tasa capturada. */
+  function personalEffectiveRate(credit){
+    var o = credit.overrides||{};
+    if(o[1] && o[2] && o[1].capital!=null && o[2].capital!=null && o[2].interest>0){
+      var bal = credit.principal - o[1].capital;
+      if(bal>0) return +((o[2].interest/bal)*1200).toFixed(2);
+    }
+    return credit.annualRate;
+  }
   function personalPayoff(credit){
     var paid = personalElapsed(credit);
     if(paid >= credit.months) return null;
@@ -2065,13 +2077,14 @@
     var lastDate = paid>0 ? personalInstallmentDate(credit, paid) : new Date(credit.startDate);
     var today = new Date(); today.setHours(0,0,0,0);
     var days = Math.min(30, Math.max(0, Math.round((today.getTime()-new Date(lastDate.getFullYear(), lastDate.getMonth(), lastDate.getDate()).getTime())/86400000)));
-    var accrued = capital * (credit.annualRate/100/12) * days/30;
+    var accrued = capital * (personalEffectiveRate(credit)/100/12) * days/30;
     var next = rows[paid];
     var ivaApplies = next && next.iva>0.001;
     var iva = ivaApplies ? accrued*IVA_RATE : 0;
     var total = capital + accrued + iva;
     var remainingPayments = rows.slice(paid).reduce(function(sum,r){ return sum+r.total; },0);
-    return {capital:capital, accrued:accrued, iva:iva, days:days, total:total, remainingPayments:remainingPayments, savings:Math.max(0, remainingPayments-total)};
+    var remainingInterest = rows.slice(paid).reduce(function(sum,r){ return sum+r.interest+r.iva; },0);
+    return {capital:capital, accrued:accrued, iva:iva, days:days, total:total, remainingPayments:remainingPayments, remainingCount:rows.length-paid, remainingInterest:remainingInterest, savings:Math.max(0, remainingPayments-total)};
   }
   function totalPersonalCreditsDebt(list){
     return (list||[]).reduce(function(s,c){ return s+personalRemaining(c); },0);
@@ -2957,7 +2970,9 @@
       if(c.id!==id) return c;
       var overrides = {}, principal = 0;
       rows.forEach(function(r,k){ overrides[k+1] = {total:r.total, capital:r.capital, interest:r.interest, iva:r.iva}; principal += r.capital; });
-      return Object.assign({}, c, {principal:+principal.toFixed(2), months:rows.length, overrides:overrides});
+      var imported = Object.assign({}, c, {principal:+principal.toFixed(2), months:rows.length, overrides:overrides});
+      imported.annualRate = personalEffectiveRate(imported); // tasa real deducida de la tabla del banco
+      return imported;
     });
     persist(withHistory(Object.assign({}, data, {personalCredits:personalCredits})));
   }
@@ -4709,7 +4724,7 @@
     html += '<div class="card-top">';
     html += '<div style="flex:1;">';
     html += '<div class="name">'+esc(credit.description)+'</div>';
-    html += '<div class="amount-line"><span class="amount-main">'+fmtMasked(remaining)+'</span><span class="amount-sub">de '+fmtMasked(credit.principal)+' · '+credit.annualRate+'% anual</span></div>';
+    html += '<div class="amount-line"><span class="amount-main">'+fmtMasked(remaining)+'</span><span class="amount-sub">'+t("pc_capital_of",{amount:fmtMasked(credit.principal), rate:personalEffectiveRate(credit)})+'</span></div>';
     if(!done && nextRow && nextDate){
       html += '<div style="color:'+dueColor+';font-size:11px;margin-top:4px;">'+t("prestamos_next_payment",{amount:fmtMasked(nextRow.total), date:dateLabel(nextDate)})+
         (dLeft!==null ? ' ('+(dLeft===0?t("prestamos_today"):t("prestamos_in_days",{n:dLeft, s:dLeft===1?"":"s"}))+')' : '')+
@@ -4730,6 +4745,8 @@
     if(payoff){
       html += '<div style="background:var(--surface3);border-radius:10px;padding:10px 12px;margin-top:10px;">'+
         '<div style="color:var(--muted);font-size:10px;text-transform:uppercase;letter-spacing:.04em;margin-bottom:6px;">'+t("pc_payoff_title")+'</div>'+
+        '<div style="display:flex;justify-content:space-between;font-size:12px;"><span style="color:var(--text);">'+t("pc_pace_total")+'</span><span style="font-family:var(--mono);font-weight:700;">'+fmtMasked(payoff.remainingPayments)+'</span></div>'+
+        '<div style="color:var(--muted);font-size:10px;margin:2px 0 8px;">'+t("pc_pace_breakdown",{n:payoff.remainingCount, interest:fmtMasked(payoff.remainingInterest)})+'</div>'+
         '<div style="display:flex;justify-content:space-between;font-size:12px;"><span style="color:var(--text);">'+t("pc_payoff_total")+'</span><span style="font-family:var(--mono);font-weight:700;">'+fmtMasked(payoff.total)+'</span></div>'+
         '<div style="color:var(--muted);font-size:10px;margin:2px 0 6px;">'+t("pc_payoff_breakdown",{capital:fmtMasked(payoff.capital), interest:fmtMasked(payoff.accrued+payoff.iva), days:payoff.days})+'</div>'+
         '<div style="display:flex;justify-content:space-between;font-size:12px;"><span style="color:var(--mint);">'+t("pc_payoff_save")+'</span><span style="font-family:var(--mono);color:var(--mint);font-weight:700;">'+fmtMasked(payoff.savings)+'</span></div>'+
@@ -5813,7 +5830,7 @@
       });
       html += '</div>';
     }
-    html += '<div style="color:var(--muted);font-size:10px;margin-top:8px;line-height:1.4;">'+t("stmt_reconstructed_note")+' <span style="opacity:.6;">· build v108</span>'+'</div>';
+    html += '<div style="color:var(--muted);font-size:10px;margin-top:8px;line-height:1.4;">'+t("stmt_reconstructed_note")+' <span style="opacity:.6;">· build v109</span>'+'</div>';
     html += '</div>';
     return html;
   }
