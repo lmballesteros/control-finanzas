@@ -405,7 +405,7 @@
       stmt_paid_on_time:"Pagado a tiempo", stmt_late:"Pagos fuera de fecha (se aplican al siguiente estado)", stmt_shortfall:"Faltó cubrir",
       stmt_linked_payment:"Pago ligado ({date})", stmt_unlink:"desligar", stmt_late_applied:"Pagos fuera de fecha (cubren este estado, pero ya generó interés)",
       stmt_link_btn:"🔗 Ligar un pago a este estado", stmt_link_pick:"Elige el pago que corresponde a este estado:", stmt_link_none:"No hay pagos registrados.", stmt_link_moved:"ya ligado a otro",
-      stmt_period:"Corte: {from} – {to}", stmt_remaining:"Resta por pagar", stmt_remaining_short:"resta {amount}", stmt_settled:"liquidado", stmt_extra:"Pagado de más (sobrante)", card_cycle_in_progress:"corte en curso — se factura el {date}", card_cycle_stmt_total:"Estado de cuenta: {amount} (gastos + MSI + diferidos + arrastre)", card_cycle_stmt_link:"ver estado →", stmt_mismatch:"El estado del corte del {date} suma {amount} ({diff} más que arriba).", stmt_mismatch_hint:"Compáralo con tu estado del banco: si coincide, esa es la cifra a pagar", card_cycle_period:"{from} – {to} · {n} gasto{s}",
+      stmt_period:"Corte: {from} – {to}", stmt_credit_prev:"Saldo a favor del estado anterior", stmt_passes_on:"Sobrante que pasa al siguiente estado", stmt_covered_by_credit:"cubierto con saldo a favor", stmt_remaining:"Resta por pagar", stmt_remaining_short:"resta {amount}", stmt_settled:"liquidado", stmt_extra:"Pagado de más (sobrante)", card_cycle_in_progress:"corte en curso — se factura el {date}", card_cycle_stmt_total:"Estado de cuenta: {amount} (gastos + MSI + diferidos + arrastre)", card_cycle_stmt_link:"ver estado →", stmt_mismatch:"El estado del corte del {date} suma {amount} ({diff} más que arriba).", stmt_mismatch_hint:"Compáralo con tu estado del banco: si coincide, esa es la cifra a pagar", card_cycle_period:"{from} – {to} · {n} gasto{s}",
       stmt_orphans_title:"Pagos fuera de cualquier estado", stmt_orphans_note:"No se aplican a ningún estado (fecha fuera de rango o quitados a mano). Siguen en tu lista de Pagos; ahí se eliminan.", stmt_detach:"quitar", stmt_detach_title:"Quitar del estado (no borra el pago)", stmt_reattach:"devolver",
       stmt_show_mov:"Ver movimientos ({n})", stmt_hide_mov:"Ocultar movimientos", stmt_delete:"Eliminar estado", stmt_movement_payment:"Pago",
       stmt_restore_hidden:"↺ Restaurar {n} estado(s) eliminado(s)",
@@ -773,7 +773,7 @@
       stmt_paid_on_time:"Paid on time", stmt_late:"Late payments (applied to the next statement)", stmt_shortfall:"Not covered",
       stmt_linked_payment:"Linked payment ({date})", stmt_unlink:"unlink", stmt_late_applied:"Late payments (cover this statement, but interest already accrued)",
       stmt_link_btn:"🔗 Link a payment to this statement", stmt_link_pick:"Pick the payment that belongs to this statement:", stmt_link_none:"No payments recorded.", stmt_link_moved:"already linked elsewhere",
-      stmt_period:"Statement: {from} – {to}", stmt_remaining:"Remaining to pay", stmt_remaining_short:"{amount} left", stmt_settled:"settled", stmt_extra:"Overpaid (surplus)", card_cycle_in_progress:"cycle in progress — billed on {date}", card_cycle_stmt_total:"Statement: {amount} (expenses + installments + carry-over)", card_cycle_stmt_link:"view statement →", stmt_mismatch:"The statement for the {date} cutoff adds up to {amount} ({diff} more than above).", stmt_mismatch_hint:"Compare it with your bank statement: if it matches, that is what to pay", card_cycle_period:"{from} – {to} · {n} expense{s}",
+      stmt_period:"Statement: {from} – {to}", stmt_credit_prev:"Credit from previous statement", stmt_passes_on:"Surplus carried to next statement", stmt_covered_by_credit:"covered by credit", stmt_remaining:"Remaining to pay", stmt_remaining_short:"{amount} left", stmt_settled:"settled", stmt_extra:"Overpaid (surplus)", card_cycle_in_progress:"cycle in progress — billed on {date}", card_cycle_stmt_total:"Statement: {amount} (expenses + installments + carry-over)", card_cycle_stmt_link:"view statement →", stmt_mismatch:"The statement for the {date} cutoff adds up to {amount} ({diff} more than above).", stmt_mismatch_hint:"Compare it with your bank statement: if it matches, that is what to pay", card_cycle_period:"{from} – {to} · {n} expense{s}",
       stmt_orphans_title:"Payments outside any statement", stmt_orphans_note:"Not applied to any statement (date out of range or removed by hand). They stay in your Payments list, where you can delete them.", stmt_detach:"remove", stmt_detach_title:"Remove from statement (does not delete the payment)", stmt_reattach:"restore",
       stmt_show_mov:"View movements ({n})", stmt_hide_mov:"Hide movements", stmt_delete:"Delete statement", stmt_movement_payment:"Payment",
       stmt_restore_hidden:"↺ Restore {n} deleted statement(s)",
@@ -5594,12 +5594,13 @@
       html += '<button data-act="toggle-stmt-open" data-key="'+item.id+'|'+s.key+'" data-def="'+(listIdx===0?1:0)+'" style="width:100%;text-align:left;background:none;border:none;color:inherit;padding:0;cursor:pointer;font-family:inherit;">'+
         '<div class="mini-row"><span style="font-size:12px;font-weight:600;">'+t("stmt_period",{from:dateLabel(perStart), to:dateLabelFull(s.corte)})+'</span>'+
         '<span style="font-family:var(--mono);font-size:12px;text-align:right;">'+fmtMasked(s.total)+' <span style="color:var(--muted);font-size:10px;">'+(stmtOpen?"▲":"▼")+'</span>'+
-        (s.total>0.5 ? '<div style="font-size:10px;color:'+(stmtRemaining>0.5?"var(--coral)":"var(--mint)")+';">'+(stmtRemaining>0.5 ? t("stmt_remaining_short",{amount:fmtMasked(stmtRemaining)}) : "✓ "+t("stmt_settled"))+'</div>' : '')+
+        (s.total<=0.5 && s.carry<-0.5 ? '<div style="font-size:10px;color:var(--mint);">✓ '+t("stmt_covered_by_credit")+'</div>' : s.total>0.5 ? '<div style="font-size:10px;color:'+(stmtRemaining>0.5?"var(--coral)":"var(--mint)")+';">'+(stmtRemaining>0.5 ? t("stmt_remaining_short",{amount:fmtMasked(stmtRemaining)}) : "✓ "+t("stmt_settled"))+'</div>' : '')+
         '</span></div>'+
         '<div style="color:var(--muted);font-size:10px;margin-top:2px;">'+t("stmt_pay_before",{date:dateLabelFull(s.pago)})+'</div>'+
         '<div style="color:'+statusColor+';font-size:11px;font-weight:600;margin:4px 0 '+(stmtOpen?'6':'0')+'px;">'+statusLabel+'</div></button>';
       if(stmtOpen){
-      if(Math.abs(s.carry)>0.5 && s.carry>0) html += line(t("stmt_carry"), s.carry, "var(--coral)", "+ ");
+      if(s.carry>0.5) html += line(t("stmt_carry"), s.carry, "var(--coral)", "+ ");
+      else if(s.carry<-0.5) html += line(t("stmt_credit_prev"), -s.carry, "var(--mint)", "− ");
       if(s.gastosCount>0) html += line(t("stmt_gastos",{n:s.gastosCount}), s.gastos, null, "+ ");
       s.msiLines.forEach(function(l){ html += line(esc(l.desc)+' · '+l.n+'/'+l.of, l.amount, "var(--amber)", "+ "); });
       s.defLines.forEach(function(l){ html += line(esc(l.desc)+' · '+l.n+'/'+l.of, l.amount, "var(--coral)", "+ "); });
@@ -5615,6 +5616,8 @@
         html += '<div style="border-top:1px solid var(--hairline);margin:5px 0;"></div>';
         html += '<div style="display:flex;justify-content:space-between;font-size:12px;font-weight:700;"><span style="color:'+(stmtRemaining>0.5?"var(--coral)":"var(--mint)")+';">'+(s.isOpen ? t("stmt_remaining") : t("stmt_shortfall"))+'</span><span style="font-family:var(--mono);color:'+(stmtRemaining>0.5?"var(--coral)":"var(--mint)")+';">'+fmtMasked(stmtRemaining)+'</span></div>';
         if(stmtExtra>0.5) html += line(t("stmt_extra"), stmtExtra, "var(--mint)");
+        var passOn = Math.max(0, -(s.carry + s.gastos + s.msiTotal + s.defTotal - s.onTime - s.late - s.linked));
+        if(!s.isOpen && passOn>0.5) html += line(t("stmt_passes_on"), passOn, "var(--mint)");
       }
       // Intereses: solo cuando el pago no se cubrió a tiempo
       var movKey = item.id+"|"+s.key;
@@ -5682,7 +5685,7 @@
       });
       html += '</div>';
     }
-    html += '<div style="color:var(--muted);font-size:10px;margin-top:8px;line-height:1.4;">'+t("stmt_reconstructed_note")+' <span style="opacity:.6;">· build v104</span>'+'</div>';
+    html += '<div style="color:var(--muted);font-size:10px;margin-top:8px;line-height:1.4;">'+t("stmt_reconstructed_note")+' <span style="opacity:.6;">· build v105</span>'+'</div>';
     html += '</div>';
     return html;
   }
