@@ -468,6 +468,9 @@
       def_adjusted:" · ajustada a mano", def_real_amount:"Monto real que te cobró el banco esta cuota (mes {n} de {total})",
       def_adjust_this:"✎ ajustar esta cuota",
 
+      pc_calib_btn:"🎯 Calibrar con mi mensualidad real", pc_calib_title:"Calibrar con tu mensualidad real",
+      pc_calib_note:"Escribe lo que el banco te cobra cada mes (ya con IVA). La app calcula la tasa anual que corresponde a esa cuota fija con {months} meses sobre {principal}, y usa ese monto en todas las mensualidades.",
+      pc_calib_amount:"Mensualidad real (con IVA)", pc_calib_apply:"Calibrar", pc_calib_err:"Ese monto no alcanza para pagar el préstamo en el plazo: revísalo.",
       pc_rebase_btn:"🔄 Ajustar con datos actuales", pc_rebase_title:"Ajustar préstamo con datos actuales",
       pc_rebase_note:"Esto reemplaza el cálculo original con estos datos nuevos — útil si el banco reestructuró tu préstamo o los números ya no coinciden con tu estado de cuenta. No se toman en cuenta los datos con los que se creó el préstamo, solo estos.",
       pc_rebase_balance:"Saldo pendiente actual", pc_rebase_months:"Meses restantes", pc_rebase_rate:"Tasa anual actual (%)",
@@ -836,6 +839,9 @@
       def_adjusted:" · manually adjusted", def_real_amount:"Actual amount the bank charged this installment (month {n} of {total})",
       def_adjust_this:"✎ adjust this installment",
 
+      pc_calib_btn:"🎯 Calibrate with my real monthly payment", pc_calib_title:"Calibrate with your real monthly payment",
+      pc_calib_note:"Enter what the bank charges you each month (VAT included). The app works out the annual rate that matches that fixed payment over {months} months on {principal}, and uses that amount for every installment.",
+      pc_calib_amount:"Real monthly payment (VAT included)", pc_calib_apply:"Calibrate", pc_calib_err:"That amount can't pay off the loan in the term: please check it.",
       pc_rebase_btn:"🔄 Adjust with current data", pc_rebase_title:"Adjust loan with current data",
       pc_rebase_note:"This replaces the original calculation with this new data — useful if the bank restructured your loan or the numbers no longer match your statement. The data the loan was originally created with is not taken into account, only this.",
       pc_rebase_balance:"Current outstanding balance", pc_rebase_months:"Months remaining", pc_rebase_rate:"Current annual rate (%)",
@@ -1012,7 +1018,7 @@
              expenseForm:null, expenseEditId:null, deferredForm:null, deferredEditId:null, modal:null,
              apiKeyModal:false, backupModal:false, backupMessage:"", scanningCard:null, scanError:"", expenseDraft:null,
              reconcileBusy:false, reconcileError:"", reconcileResult:null, reconcileTarget:null, reconcileManualForm:null, showPastCycles:null,
-             openSubsections:{}, adjustDeferredTarget:null, editCreditTarget:null, cardTab:{}, interestForm:null, linkForm:null, stmtMov:{}, bulkForm:null, stmtOpen:{}, cycleOpen:{}, bulkRows:[], bulkError:"",
+             openSubsections:{}, adjustDeferredTarget:null, editCreditTarget:null, cardTab:{}, interestForm:null, linkForm:null, stmtMov:{}, bulkForm:null, stmtOpen:{}, cycleOpen:{}, calibratePersonalTarget:null, calibrateError:"", bulkRows:[], bulkError:"",
              personalCreditForm:null, tab:"resumen", analysisQuery:"", donutSelected:null, chartPeriod:"all", timelinePeriod:30, toast:null,
              movQuery:"", movCategory:"", movCard:"", movMonth:"", extraPayment:0, movCardPicker:false, deferredInstallPrompt:null, reassignCategory:null, updateAvailable:false, devModeModal:false, renamingCategory:null,
              cloudModal:false, cloudMode:"login", cloudError:"", cloudBusy:false, cloudUser:null, cloudStatus:"signed-out", cloudConflict:null, authChecked:false,
@@ -2872,6 +2878,32 @@
     });
     persist(withHistory(Object.assign({}, data, {personalCredits:personalCredits})));
   }
+  /* "Calibrar con mi mensualidad real": los bancos suelen cobrar una cuota FIJA que ya incluye
+     el IVA del interés. Dado el monto real de esa cuota, se despeja la tasa anual implícita
+     (cuota = PMT con tasa mensual × 1.16) y se fija esa cuota en todos los meses. */
+  function impliedRateFromFixedPayment(principal, months, total){
+    if(!(principal>0) || !(months>0) || !(total>0) || total*months <= principal) return null;
+    var lo = 0, hi = 1; // tasa mensual "efectiva con IVA" (1.16 × tasa mensual)
+    for(var k=0;k<200;k++){
+      var m = (lo+hi)/2;
+      var p = m===0 ? principal/months : principal*m/(1-Math.pow(1+m,-months));
+      if(p>total) hi = m; else lo = m;
+    }
+    return (lo+hi)/2/(1+IVA_RATE)*12*100;
+  }
+  function calibratePersonalCredit(id, total){
+    var rate = null;
+    var personalCredits = data.personalCredits.map(function(c){
+      if(c.id!==id) return c;
+      rate = impliedRateFromFixedPayment(c.principal, c.months, total);
+      if(rate===null) return c;
+      var overrides = {};
+      for(var m=1; m<=c.months; m++) overrides[m] = {total:total};
+      return Object.assign({}, c, {annualRate:+rate.toFixed(2), overrides:overrides});
+    });
+    if(rate!==null) persist(withHistory(Object.assign({}, data, {personalCredits:personalCredits})));
+    return rate;
+  }
   function updateBudget(budget){
     persist(Object.assign({}, data, {budget:budget}));
   }
@@ -4653,6 +4685,21 @@
       }else{
         html += '<button class="mini-add" style="color:var(--muted);margin-top:8px;" data-act="toggle-adjust-personal" data-id="'+credit.id+'">'+t("def_adjust_this")+'</button>';
       }
+      var calibrating = ui.calibratePersonalTarget === credit.id;
+      if(calibrating){
+        html += '<div style="margin-top:8px;padding-top:8px;border-top:1px solid var(--hairline);">'+
+          '<div style="color:var(--text);font-size:12px;font-weight:600;margin-bottom:6px;">'+t("pc_calib_title")+'</div>'+
+          '<div style="color:var(--muted);font-size:10px;line-height:1.4;margin-bottom:8px;">'+t("pc_calib_note",{months:credit.months, principal:fmtMasked(credit.principal)})+'</div>'+
+          '<span class="field-label">'+t("pc_calib_amount")+'</span>'+
+          '<input type="text" inputmode="decimal" id="pc-calib-amount-'+credit.id+'" placeholder="ej. 890.46" style="margin-bottom:8px;" />'+
+          (ui.calibrateError ? '<div style="color:var(--coral);font-size:11px;margin-bottom:8px;">'+esc(ui.calibrateError)+'</div>' : '')+
+          '<div class="form-actions">'+
+          '<button class="btn-cancel" data-act="toggle-calibrate-personal" data-id="'+credit.id+'">'+t("btn_cancel")+'</button>'+
+          '<button class="btn-save" data-act="submit-calibrate-personal" data-id="'+credit.id+'">'+t("pc_calib_apply")+'</button>'+
+          '</div></div>';
+      }else{
+        html += '<button class="mini-add" style="color:var(--blue);margin-top:6px;" data-act="toggle-calibrate-personal" data-id="'+credit.id+'">'+t("pc_calib_btn")+'</button>';
+      }
       var rebasing = ui.rebasePersonalTarget === credit.id;
       if(rebasing){
         html += '<div style="margin-top:8px;padding-top:8px;border-top:1px solid var(--hairline);">'+
@@ -5685,7 +5732,7 @@
       });
       html += '</div>';
     }
-    html += '<div style="color:var(--muted);font-size:10px;margin-top:8px;line-height:1.4;">'+t("stmt_reconstructed_note")+' <span style="opacity:.6;">· build v105</span>'+'</div>';
+    html += '<div style="color:var(--muted);font-size:10px;margin-top:8px;line-height:1.4;">'+t("stmt_reconstructed_note")+' <span style="opacity:.6;">· build v106</span>'+'</div>';
     html += '</div>';
     return html;
   }
@@ -6815,6 +6862,15 @@
         ui.adjustPersonalTarget = null;
         updatePersonalCreditOverride(spid, pMonthNum, pNewTotal);
       }
+    }else if(act==="toggle-calibrate-personal"){
+      var tcpId = el.getAttribute("data-id");
+      ui.calibratePersonalTarget = ui.calibratePersonalTarget===tcpId ? null : tcpId; ui.calibrateError = ""; render();
+    }else if(act==="submit-calibrate-personal"){
+      var scpId = el.getAttribute("data-id");
+      var scpAmt = parseFloat(String(document.getElementById("pc-calib-amount-"+scpId).value).replace(/,/g,""));
+      var scpRate = scpAmt>0 ? calibratePersonalCredit(scpId, scpAmt) : null;
+      if(scpRate===null){ ui.calibrateError = t("pc_calib_err"); render(); }
+      else { ui.calibratePersonalTarget = null; ui.calibrateError = ""; render(); }
     }else if(act==="toggle-rebase-personal"){
       var trpId = el.getAttribute("data-id");
       ui.rebasePersonalTarget = ui.rebasePersonalTarget===trpId ? null : trpId;
