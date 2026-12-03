@@ -4787,6 +4787,69 @@
     return html;
   }
 
+
+  /* Simulador de abonos: ¿cuánto pagaría al mes (y/o un abono único hoy) y cuánto interés me ahorro?
+     Parte del saldo actual, con el interés mensual de la tasa efectiva (más IVA si el préstamo lo cobra). */
+  function personalSimulate(credit, monthlyPay, once){
+    var paid = personalElapsed(credit);
+    var next = personalNextPaymentRow(credit);
+    if(!next) return null;
+    var i = personalEffectiveRate(credit)/1200;
+    var ivaF = next.iva>0.001 ? IVA_RATE : 0;
+    var bal = Math.max(0, personalRemaining(credit) - (once||0));
+    var months = 0, interest = 0, total = (once||0);
+    for(var n=0; n<600 && bal>0.005; n++){
+      var intr = bal*i*(1+ivaF);
+      if(monthlyPay <= intr + 0.005) return {never:true};
+      var cap = monthlyPay - intr;
+      months++;
+      if(cap >= bal){ interest += intr; total += bal + intr; bal = 0; break; }
+      interest += intr; total += monthlyPay; bal -= cap;
+    }
+    return {months:months, interest:interest, total:total, never:false};
+  }
+  function renderPersonalSimulator(credit){
+    var nextRow = personalNextPaymentRow(credit);
+    if(!nextRow) return "";
+    var id = credit.id;
+    var open = ui.simPersonalTarget === id;
+    if(!open){
+      return '<button class="mini-add" style="color:var(--mint);margin-top:8px;font-weight:600;" data-act="toggle-sim-personal" data-id="'+id+'">💡 '+L("Simular abono extra para bajar intereses","Simulate extra payments to cut interest")+'</button>';
+    }
+    var v = (ui.simPersonalVals && ui.simPersonalVals.id===id) ? ui.simPersonalVals : null;
+    var cuota = nextRow.total;
+    var html = '<div style="margin-top:10px;padding:12px;border-radius:12px;background:var(--surface3);">'+
+      '<div style="color:var(--text);font-size:13px;font-weight:700;margin-bottom:4px;">💡 '+L("Abono extra","Extra payment")+'</div>'+
+      '<div style="color:var(--muted);font-size:11px;line-height:1.4;margin-bottom:10px;">'+L("Escribe cuánto vas a pagar cada mes (tu mensualidad es "+fmtMasked(cuota)+") y, si quieres, un abono único hoy.","Enter how much you will pay each month (your installment is "+fmtMasked(cuota)+") and, optionally, a one-time payment today.")+'</div>'+
+      '<span class="field-label">'+L("Pagaré cada mes","I will pay each month")+'</span>'+
+      '<input type="text" inputmode="decimal" id="pc-sim-pay-'+id+'" value="'+(v?v.pay:Math.round(cuota*100)/100)+'" style="margin-bottom:8px;background:var(--surface2);color:var(--text);border:1px solid var(--hairline);border-radius:10px;padding:10px 12px;font-size:15px;box-sizing:border-box;width:100%;" />'+
+      '<span class="field-label">'+L("Abono único hoy (opcional)","One-time payment today (optional)")+'</span>'+
+      '<input type="text" inputmode="decimal" id="pc-sim-once-'+id+'" value="'+(v&&v.once?v.once:'')+'" placeholder="ej. 2000" style="margin-bottom:8px;background:var(--surface2);color:var(--text);border:1px solid var(--hairline);border-radius:10px;padding:10px 12px;font-size:15px;box-sizing:border-box;width:100%;" />'+
+      '<div class="form-actions"><button class="btn-cancel" data-act="toggle-sim-personal" data-id="'+id+'">'+L("Cerrar","Close")+'</button>'+
+      '<button class="btn-save" data-act="calc-sim-personal" data-id="'+id+'">'+L("Calcular","Calculate")+'</button></div>';
+    if(v){
+      var base = personalSimulate(credit, cuota, 0);
+      var res = personalSimulate(credit, v.pay, v.once);
+      if(res && res.never){
+        html += '<div style="color:var(--coral);font-size:12px;margin-top:10px;">'+L("Con ese pago no alcanzas a cubrir los intereses del mes; sube el monto.","That payment doesn't even cover the monthly interest; raise the amount.")+'</div>';
+      }else if(res && base && !base.never){
+        var saved = Math.max(0, base.interest - res.interest);
+        var monthsSaved = Math.max(0, base.months - res.months);
+        var endDate = personalInstallmentDate(credit, personalElapsed(credit)+res.months);
+        html += '<div style="margin-top:12px;padding-top:10px;border-top:1px solid var(--hairline);">'+
+          '<div style="display:flex;justify-content:space-between;font-size:12px;"><span>'+L("Terminarías de pagar en","You would finish in")+'</span><span style="font-family:var(--mono);font-weight:700;">'+res.months+' '+L("meses","months")+'</span></div>'+
+          '<div style="color:var(--muted);font-size:10px;margin:2px 0 8px;">'+L("hacia ","around ")+dateLabel(endDate)+' · '+L("al ritmo actual: ","at current pace: ")+base.months+' '+L("meses","months")+'</div>'+
+          '<div style="display:flex;justify-content:space-between;font-size:12px;"><span>'+L("Intereses restantes","Remaining interest")+'</span><span style="font-family:var(--mono);font-weight:700;">'+fmtMasked(res.interest)+'</span></div>'+
+          '<div style="color:var(--muted);font-size:10px;margin:2px 0 8px;">'+L("al ritmo actual: ","at current pace: ")+fmtMasked(base.interest)+'</div>'+
+          '<div style="display:flex;justify-content:space-between;font-size:13px;"><span style="color:var(--mint);font-weight:600;">'+L("Te ahorras en intereses","You save in interest")+'</span><span style="font-family:var(--mono);color:var(--mint);font-weight:700;">'+fmtMasked(saved)+'</span></div>'+
+          (monthsSaved>0 ? '<div style="color:var(--mint);font-size:11px;margin-top:2px;">'+L("Y terminas "+monthsSaved+" mes(es) antes.","And you finish "+monthsSaved+" month(s) earlier.")+'</div>' : '')+
+          '<div style="color:var(--muted);font-size:10px;margin-top:8px;line-height:1.4;">'+L("Estimación con la tasa del préstamo. Confirma con tu banco que el abono se aplique a capital y no a adelantar cuotas.","Estimate using the loan rate. Confirm with your bank that extra payments go to principal, not to prepaying installments.")+'</div></div>';
+      }
+    }
+    html += '</div>';
+    return html;
+  }
+
   function renderPersonalCreditRow(credit){
     var paid = personalElapsed(credit);
     var done = paid >= credit.months;
@@ -4830,6 +4893,7 @@
         '<div style="color:var(--muted);font-size:10px;margin-top:2px;">'+t("pc_payoff_vs",{amount:fmtMasked(payoff.remainingPayments)})+'</div>'+
         '<div style="color:var(--muted);font-size:10px;margin-top:6px;line-height:1.4;">'+t("pc_payoff_note")+'</div></div>';
     }
+    if(!done) html += renderPersonalSimulator(credit);
     html += '<div style="display:flex;gap:8px;margin-top:8px;">';
     if(paid>0) html += '<button class="mark-btn" style="color:var(--muted);" data-act="unmark-personal-credit" data-id="'+credit.id+'">'+t("prestamos_unmark")+'</button>';
     if(!done) html += '<button class="mark-btn" data-act="mark-personal-credit" data-id="'+credit.id+'">'+t("prestamos_mark_paid")+'</button>';
@@ -5976,7 +6040,7 @@
       });
       html += '</div>';
     }
-    html += '<div style="color:var(--muted);font-size:10px;margin-top:8px;line-height:1.4;">'+t("stmt_reconstructed_note")+' <span style="opacity:.6;">· build v111</span>'+'</div>';
+    html += '<div style="color:var(--muted);font-size:10px;margin-top:8px;line-height:1.4;">'+t("stmt_reconstructed_note")+' <span style="opacity:.6;">· build v112</span>'+'</div>';
     html += '</div>';
     return html;
   }
@@ -7123,6 +7187,15 @@
       var scpRate = scpAmt>0 ? calibratePersonalCredit(scpId, scpAmt) : null;
       if(scpRate===null){ ui.calibrateError = t("pc_calib_err"); render(); }
       else { ui.calibratePersonalTarget = null; ui.calibrateError = ""; render(); }
+    }else if(act==="toggle-sim-personal"){
+      var tspId = el.getAttribute("data-id");
+      ui.simPersonalTarget = ui.simPersonalTarget===tspId ? null : tspId;
+      render();
+    }else if(act==="calc-sim-personal"){
+      var cspId = el.getAttribute("data-id");
+      var cspPay = parseBulkAmount(document.getElementById("pc-sim-pay-"+cspId).value);
+      var cspOnce = parseBulkAmount(document.getElementById("pc-sim-once-"+cspId).value) || 0;
+      if(cspPay>0){ ui.simPersonalVals = {id:cspId, pay:cspPay, once:cspOnce}; render(); }
     }else if(act==="toggle-rebase-personal"){
       var trpId = el.getAttribute("data-id");
       ui.rebasePersonalTarget = ui.rebasePersonalTarget===trpId ? null : trpId;
